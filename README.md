@@ -149,8 +149,8 @@ TODO. See the data dictionary (`dataset/DATA_DICTIONARY.md`) once it exists. Rea
 
 | Workstream | Owner |
 |---|---|
-| Edge and firmware (ESP32, Nano 33 IoT, BLE, MQTT client on devices) | TODO: write the GitHub handle |
-| Backend and rules (Docker Compose, Node-RED, InfluxDB, Telegram) | TODO |
-| Simulation, data and visualization (simulators, Grafana, dataset) | TODO |
+| Edge and firmware (ESP32, Nano 33 IoT, BLE, MQTT client on devices) | Gaël RÖTHLIN |
+| Backend and rules (Docker Compose, Node-RED, InfluxDB, Telegram) | Théo BLESSING |
+| Simulation, data and visualization (simulators, Grafana, dataset) | Harry BOISSELOT |
 
 Everyone commits under their own name and reviews someone else's pull requests.
