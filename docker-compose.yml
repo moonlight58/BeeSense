@@ -1,0 +1,92 @@
+# Session 1 · Path A (slow data) stack: runs the same on a laptop and on a Raspberry Pi (arm64).
+#
+#   docker compose up -d --build                 start the stack with 1 simulated device
+#   docker compose up -d --scale sensor=20       20 devices
+#   docker compose --profile factory up -d --scale machine=20     the "production line" (cliff demo)
+#   docker compose down                          stop (add -v to also delete the data)
+#
+# Web UIs:  Node-RED http://localhost:1880 · Grafana http://localhost:3000 (admin / admin)
+
+name: iot-session1
+
+services:
+  mosquitto:
+    image: eclipse-mosquitto:2.0
+    ports:
+      - "1883:1883"
+    volumes:
+      - ./mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+    restart: unless-stopped
+
+  influxdb:
+    image: influxdb:1.12
+    environment:
+      INFLUXDB_DB: iot # database created on first start
+      INFLUXDB_HTTP_LOG_ENABLED: "false" # one log line per write is too much
+      INFLUXDB_REPORTING_DISABLED: "true"
+    volumes:
+      - influx-data:/var/lib/influxdb
+    ports:
+      - "8086:8086"
+    restart: unless-stopped
+
+  nodered:
+    build: ./nodered
+    image: iot-course/nodered:session1
+    ports:
+      - "1880:1880"
+    environment:
+      TZ: Europe/Paris
+    volumes:
+      - nodered-data:/data
+    depends_on: [mosquitto, influxdb]
+    restart: unless-stopped
+    # On a Raspberry Pi, cap memory so one service cannot freeze the board:
+    # mem_limit: 512m
+
+  grafana:
+    image: grafana/grafana:13.2.5
+    ports:
+      - "${GRAFANA_PORT:-3000}:3000" # port 3000 busy? GRAFANA_PORT=3001 docker compose up -d
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_AUTH_ANONYMOUS_ENABLED: "true" # lab only: dashboards visible without login
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/session1.json
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    depends_on: [influxdb]
+    restart: unless-stopped
+
+  # A smart-home device. Scale it: docker compose up -d --scale sensor=20
+  sensor:
+    build: ./sensor-sim
+    image: iot-course/sensor-sim:1.0
+    environment:
+      MQTT_URL: mqtt://mosquitto:1883
+      PROFILE: home
+      RATE_HZ: ${HOME_RATE_HZ:-0.2} # one message every 5 s
+    depends_on: [mosquitto]
+    restart: unless-stopped
+
+  # A production-line machine: same image, other settings. Only starts with --profile factory.
+  machine:
+    build: ./sensor-sim
+    image: iot-course/sensor-sim:1.0
+    profiles: [factory]
+    environment:
+      MQTT_URL: mqtt://mosquitto:1883
+      PROFILE: factory
+      RATE_HZ: ${FACTORY_RATE_HZ:-50} # 50 messages per second per machine
+    depends_on: [mosquitto]
+    restart: unless-stopped
+
+volumes:
+  influx-data:
+  nodered-data:
+  grafana-data:
