@@ -1,0 +1,96 @@
+# BeeSense interface contract
+
+Version 0.1 (draft). This file is the single source of truth for what flows over MQTT. The edge firmware, the simulators and the Node-RED flows all follow it. If you need to change something, change this file in the same pull request.
+
+Legend: ✅ implemented and tested on the real board, 🟡 proposed, to be agreed by the whole group.
+
+## 1. Conventions
+
+| Item | Rule |
+|---|---|
+| Topic root | `hive/<hive_id>/...` |
+| `hive_id` | lowercase, two-digit counter: `hive01`, `hive02`, ... |
+| Sensor names | lowercase `snake_case` |
+| Time | UTC, ISO 8601 with `Z`, e.g. `2026-12-06T13:23:24Z`, taken from NTP on the device |
+| Numbers | JSON numbers, dot as decimal separator, 1 decimal for most values |
+| Units | fixed per sensor (section 2). A unit never changes without a version bump of this file |
+| Encoding | UTF-8 JSON for telemetry and commands, plain text for `status` |
+| Broker | Mosquitto, port 1883, no TLS and anonymous access during development |
+
+## 2. Telemetry
+
+Topic: `hive/<hive_id>/<sensor>/state`
+QoS 1, not retained. One measurement per topic, one message per reading.
+
+| Sensor topic | Unit | Source device | Rate | State |
+|---|---|---|---|---|
+| `brood_temp` | `C` | DHT11 for now (±2 °C, stand-in), DS18B20 later | 30 s | ✅ |
+| `humidity` | `%` | DHT11 for now, SHT31 later | 30 s | ✅ |
+| `weight` | `kg` | HX711 + load cells | 60 s | 🟡 |
+| `sound_level` | `dB` | INMP441, computed on the board | 30 s | 🟡 |
+| `dominant_hz` | `Hz` | INMP441, FFT on the board | 30 s | 🟡 |
+| `band_400_500` | `au` | INMP441, energy in the 400-500 Hz band (definition to be written when the FFT code exists) | 30 s | 🟡 |
+| `tilt` | `deg` | Nano 33 IoT IMU | 30 s | 🟡 |
+| `vibration` | `g` | Nano 33 IoT IMU (RMS over the interval) | 30 s | 🟡 |
+
+Payload:
+
+```json
+{"ts":"2026-12-06T13:23:24Z","value":21.4,"unit":"C"}
+```
+
+| Field | Type | Meaning |
+|---|---|---|
+| `ts` | string | UTC time of the reading |
+| `value` | number | the measurement |
+| `unit` | string | one of the units in the table above |
+
+Why one measurement per topic: it maps directly to one InfluxDB field per message, and a missing sensor shows up as a missing topic, which Node-RED rule 6 can detect.
+
+## 3. Presence
+
+Topic: `hive/<hive_id>/status`
+Payload: the plain text `online` or `offline`. QoS 1, **retained**.
+
+- The device publishes `online` on every (re)connect.
+- The device registers a Last Will of `offline` (QoS 1, retained) at connect time, so the broker publishes it when the device disappears without saying goodbye.
+- MQTT keepalive is 30 s, so a pulled-cable `offline` arrives after roughly 1.5 × keepalive.
+
+✅ Tested: `online` after boot, `offline` after unplugging, `online` again after replugging.
+
+## 4. Commands
+
+Topic: `hive/<hive_id>/cmd/<action>`
+QoS 1, not retained, JSON object payload. Devices subscribe to `hive/<hive_id>/cmd/#`.
+
+| Action | Payload | Effect | State |
+|---|---|---|---|
+| `test` | any text | prints the message on the serial console | ✅ |
+| `set_interval` | `{"seconds":10}` | changes the publishing period of all sensors on that hive (swarm pre-warning rule) | 🟡 |
+| `relay` | `{"state":"on"}` or `{"state":"off"}` | switches the fan relay (an LED stands in if no relay is available) | 🟡 |
+
+## 5. Source labelling
+
+The dataset needs to say whether a row came from real hardware or from a simulator.
+
+🟡 Proposal: simulators add `"source":"sim"` to every payload. Messages from real devices have no `source` field, and the ingest flow stamps them `real_bench` (while only bench data exists) or `real` (once a real hive is instrumented). The ingest flow is the only place that decides this.
+
+## 6. Faults and missing data
+
+- A sensor that cannot be read (for example a failed DHT read) publishes nothing for that cycle. No fake values and no `null`.
+- Missing messages are the signal for rule 6 (dead sensor): no message for 5 minutes raises the alert and the gap is flagged in the dataset.
+- 🟡 Simulators inject faults as stuck values, spikes and gaps, and log each injected fault with a start and end time so the dataset labels are exact.
+
+## 7. Open decisions
+
+1. **Presence with several devices per hive.** `hive/<hive_id>/status` is one retained topic, but a hive has an ESP32 node and possibly a Nano 33 IoT. If both publish there, the last one to connect overwrites the other. Proposal: `hive/<hive_id>/<device>/status`, with devices `node` (ESP32) and `body` (Nano). The firmware change is two lines, so it is cheapest to decide now.
+2. **Command acknowledgement.** Proposal: the device answers on `hive/<hive_id>/cmd_ack/<action>` with `{"ts":...,"ok":true}`. It makes commands visible and measurable in the demo.
+3. **Outdoor weather.** Node-RED polls Open-Meteo every 10 minutes. Does it republish to MQTT (for example `weather/outdoor/<measurement>/state`), or does it write straight to InfluxDB? Republishing keeps everything in one pipeline and in the dataset.
+4. **Hive ids.** Proposal: `hive01` is the real bench node, `hive02` to `hive07` are the six simulated hives.
+5. **Timestamp when NTP fails.** Proposal: the device still publishes, with `"ts":null`, and the ingest flow substitutes its own receive time and marks it.
+
+## 8. Change log
+
+| Version | Change |
+|---|---|
+| 0.1 | First draft from the working ESP32 + DHT11 node |

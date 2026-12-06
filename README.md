@@ -1,1 +1,156 @@
 # BeeSense
+
+IoT monitoring of beehives: swarming and honey flow, without opening the hive.
+
+**Course:** IoT Data Streams, Master 1, 2026-2027 (final project, SAE)
+**Group:** Harry BOISSELOT, Théo BLESSING, Gaël RÖTHLIN
+**Path:** A (low-rate data: Mosquitto, Node-RED, InfluxDB, Grafana)
+
+## Problem
+
+A beekeeper with several hives has to open them to know what is happening, which stresses the colony and costs time. Two events matter most: swarming (a large part of the colony leaves, taking a large share of the honey harvest with it) and the honey flow (when to add a honey super, when to harvest). Both leave traces in hive weight, internal temperature and sound. BeeSense gives the beekeeper a live view of every hive, a warning before a likely swarm, and an alert when one has happened.
+
+## Status
+
+| Part | State |
+|---|---|
+| Mosquitto broker | running (Docker) |
+| ESP32 brood node (DHT11 stand-in): Wi-Fi, NTP, MQTT QoS 1, retained status, Last Will, command subscription | working |
+| Scale (HX711), microphone (INMP441), Nano 33 IoT + BLE | not started |
+| Node-RED rules, InfluxDB, Grafana | TODO |
+| Python simulators | TODO |
+| One-command `docker compose up` | TODO |
+| Dataset and data dictionary | TODO |
+
+## Architecture
+
+```mermaid
+flowchart LR
+    subgraph Edge
+        ESP[ESP32 hive node<br/>scale, brood probe, mic, relay]
+        NANO[Arduino Nano 33 IoT<br/>IMU: tilt, vibration]
+        SIM[6 simulated hives<br/>Python, 18 virtual sensors]
+    end
+    subgraph Pi[Raspberry Pi - Docker Compose]
+        MQ[Mosquitto]
+        NR[Node-RED<br/>rules + commands]
+        DB[(InfluxDB)]
+        GF[Grafana<br/>2 dashboards]
+    end
+    TG[Telegram Bot API]
+    OM[Open-Meteo API]
+
+    NANO -- BLE --> ESP
+    ESP -- MQTT --> MQ
+    SIM -- MQTT --> MQ
+    MQ --> NR
+    NR --> DB
+    DB --> GF
+    NR -- HTTP --> TG
+    OM -- HTTP --> NR
+    NR -- cmd over MQTT --> MQ
+    MQ -- cmd --> ESP
+```
+
+Protocols: MQTT (telemetry, commands, presence), BLE (Nano 33 IoT to ESP32 gateway), HTTP/REST (Open-Meteo in, Telegram out).
+
+## Data flow
+
+1. Devices publish one reading per topic to `hive/<hive_id>/<sensor>/state`.
+2. Node-RED subscribes, writes every reading to InfluxDB and evaluates the six rules.
+3. Rules can send a Telegram notification and publish a command back to `hive/<hive_id>/cmd/<action>`.
+4. Grafana reads InfluxDB for the operations and business dashboards.
+5. The dataset for the Machine Learning for IoT course is exported from InfluxDB.
+
+## Topics and message formats
+
+The full specification is in [docs/contract.md](docs/contract.md). Summary:
+
+| Topic | Payload | QoS | Retained |
+|---|---|---|---|
+| `hive/<hive_id>/<sensor>/state` | `{"ts":"2026-12-06T13:23:24Z","value":21.4,"unit":"C"}` | 1 | no |
+| `hive/<hive_id>/status` | `online` / `offline` (Last Will) | 1 | yes |
+| `hive/<hive_id>/cmd/<action>` | JSON object | 1 | no |
+
+## Repository layout
+
+```
+.
+├── docs/
+│   └── contract.md            interface contract (topics, payloads, units)
+├── firmware/
+│   └── brood_node/            ESP32 sketch (Arduino framework)
+├── mosquitto/
+│   └── mosquitto.conf         broker configuration
+└── README.md
+```
+
+This will grow as the other workstreams land (`simulator/`, `nodered/`, `grafana/`, `docker-compose.yml`, `dataset/`).
+
+## How to run
+
+### Broker (current state)
+
+```bash
+docker run -d --name mosquitto -p 1883:1883 \
+  -v $PWD/mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf \
+  eclipse-mosquitto
+```
+
+Watch everything a hive publishes:
+
+```bash
+mosquitto_sub -h 127.0.0.1 -t 'hive/#' -v
+```
+
+Send a command to a device:
+
+```bash
+mosquitto_pub -h 127.0.0.1 -t 'hive/hive01/cmd/test' -m 'hi' -q 1
+```
+
+> The full stack will start with `docker compose up -d --build` from a fresh clone, using `.env.example`. TODO once the compose file exists.
+
+### ESP32 firmware
+
+Board: `ESP32 Dev Module`, Arduino framework.
+
+Libraries (Library Manager): `MQTT` by Joel Gaehwiler, `DHT sensor library` by Adafruit, `Adafruit Unified Sensor`.
+
+1. Copy `firmware/brood_node/secrets.h.example` to `firmware/brood_node/secrets.h` and fill in Wi-Fi credentials and the broker IP. `secrets.h` is git-ignored.
+2. Wiring: DHT11 VCC to 3.3 V, GND to GND, data to GPIO 4.
+3. Open `firmware/brood_node/brood_node.ino`, flash, and open the Serial Monitor at 115200 baud.
+
+Expected output: `Got IP`, `NTP ok`, `MQTT connected`, then two messages every 30 s.
+
+## Development network notes
+
+The ESP32 could not join the Freebox, so development uses a Wi-Fi access point created on the laptop. Things that went wrong, so nobody loses an afternoon on them again:
+
+- **Access point:** NetworkManager connection `IoTLab`, shared mode. The laptop is `10.42.0.1`, which is the broker address in `secrets.h`. Internet comes from phone USB tethering.
+- **2.4 GHz only:** the ESP32 cannot see 5 GHz. The AP is pinned to band `bg`, channel 6.
+- **Management frame protection:** the ESP32 only joined after disabling it on the AP: `nmcli connection modify IoTLab 802-11-wireless-security.pmf 1`, then bring the connection down and up.
+- **Docker blocks forwarding:** Docker sets the firewall FORWARD policy to DROP, so devices on the AP get no internet (NTP hangs). Fix, until it is made persistent:
+  ```bash
+  sudo iptables -I DOCKER-USER -i wlan0 -j ACCEPT
+  sudo iptables -I DOCKER-USER -o wlan0 -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT
+  ```
+- **One radio:** `wlan0` is either an AP or a client. Joining another Wi-Fi takes the AP down.
+
+## Measurements
+
+TODO, to be filled on the Raspberry Pi: `docker stats` per container, messages per second, rule latency (message in to command out).
+
+## Dataset
+
+TODO. See the data dictionary (`dataset/DATA_DICTIONARY.md`) once it exists. Real-sensor rows come from bench tests and simulated rows come from the simulators; the `source` column says which, and the labels on simulated events come from the simulator's own injection log.
+
+## Team and ownership
+
+| Workstream | Owner |
+|---|---|
+| Edge and firmware (ESP32, Nano 33 IoT, BLE, MQTT client on devices) | TODO: write the GitHub handle |
+| Backend and rules (Docker Compose, Node-RED, InfluxDB, Telegram) | TODO |
+| Simulation, data and visualization (simulators, Grafana, dataset) | TODO |
+
+Everyone commits under their own name and reviews someone else's pull requests.
