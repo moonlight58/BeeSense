@@ -1,6 +1,6 @@
 # BeeSense interface contract
 
-Version 0.1 (draft). This file is the single source of truth for what flows over MQTT. The edge firmware, the simulators and the Node-RED flows all follow it. If you need to change something, change this file in the same pull request.
+Version 0.2 (draft). This file is the single source of truth for what flows over MQTT. The edge firmware, the simulators and the Node-RED flows all follow it. If you need to change something, change this file in the same pull request.
 
 Legend: ✅ implemented and tested on the real board, 🟡 proposed, to be agreed by the whole group.
 
@@ -49,14 +49,28 @@ Why one measurement per topic: it maps directly to one InfluxDB field per messag
 
 ## 3. Presence
 
-Topic: `hive/<hive_id>/status`
+Topic: `hive/<hive_id>/<device>/status`
 Payload: the plain text `online` or `offline`. QoS 1, **retained**.
+
+Each device that holds its own MQTT session publishes its own presence, so devices on the same hive never overwrite each other:
+
+| Device | Meaning | MQTT client id | State |
+|---|---|---|---|
+| `node` | the ESP32 hive node | `<hive_id>-node` | ✅ |
+| `body` | the Nano 33 IoT body sensor | `<hive_id>-body` | 🟡 |
+| `sim` | a simulated hive (one process per hive) | `<hive_id>-sim` | 🟡 |
+
+Client ids must be unique on the broker. Two clients with the same id kick each other off.
 
 - The device publishes `online` on every (re)connect.
 - The device registers a Last Will of `offline` (QoS 1, retained) at connect time, so the broker publishes it when the device disappears without saying goodbye.
 - MQTT keepalive is 30 s, so a pulled-cable `offline` arrives after roughly 1.5 × keepalive.
 
-✅ Tested: `online` after boot, `offline` after unplugging, `online` again after replugging.
+✅ Tested on `node`: `online` after boot, `offline` after unplugging, `online` again after replugging.
+
+If the Nano reaches the broker over BLE through the ESP32 gateway, it has no MQTT session and therefore no Last Will of its own. In that mode the ESP32 publishes `body/status` from the BLE connection state (`online` on connect, `offline` on disconnect). In the Wi-Fi fallback mode the Nano uses its own Last Will.
+
+Node-RED tracks each device separately. A hive counts as offline when its `node` is offline.
 
 ## 4. Commands
 
@@ -83,7 +97,7 @@ The dataset needs to say whether a row came from real hardware or from a simulat
 
 ## 7. Open decisions
 
-1. **Presence with several devices per hive.** `hive/<hive_id>/status` is one retained topic, but a hive has an ESP32 node and possibly a Nano 33 IoT. If both publish there, the last one to connect overwrites the other. Proposal: `hive/<hive_id>/<device>/status`, with devices `node` (ESP32) and `body` (Nano). The firmware change is two lines, so it is cheapest to decide now.
+1. ~~Presence with several devices per hive.~~ Resolved in 0.2: presence is per device, `hive/<hive_id>/<device>/status`.
 2. **Command acknowledgement.** Proposal: the device answers on `hive/<hive_id>/cmd_ack/<action>` with `{"ts":...,"ok":true}`. It makes commands visible and measurable in the demo.
 3. **Outdoor weather.** Node-RED polls Open-Meteo every 10 minutes. Does it republish to MQTT (for example `weather/outdoor/<measurement>/state`), or does it write straight to InfluxDB? Republishing keeps everything in one pipeline and in the dataset.
 4. **Hive ids.** Proposal: `hive01` is the real bench node, `hive02` to `hive07` are the six simulated hives.
@@ -94,3 +108,4 @@ The dataset needs to say whether a row came from real hardware or from a simulat
 | Version | Change |
 |---|---|
 | 0.1 | First draft from the working ESP32 + DHT11 node |
+| 0.2 | Presence moved from `hive/<hive_id>/status` to `hive/<hive_id>/<device>/status` so several devices per hive do not overwrite each other. ESP32 client id is now `<hive_id>-node` |

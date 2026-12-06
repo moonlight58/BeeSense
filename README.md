@@ -69,7 +69,7 @@ The full specification is in [docs/contract.md](docs/contract.md). Summary:
 | Topic | Payload | QoS | Retained |
 |---|---|---|---|
 | `hive/<hive_id>/<sensor>/state` | `{"ts":"2026-12-06T13:23:24Z","value":21.4,"unit":"C"}` | 1 | no |
-| `hive/<hive_id>/status` | `online` / `offline` (Last Will) | 1 | yes |
+| `hive/<hive_id>/<device>/status` | `online` / `offline` (Last Will), device is `node`, `body` or `sim` | 1 | yes |
 | `hive/<hive_id>/cmd/<action>` | JSON object | 1 | no |
 
 ## Repository layout
@@ -149,8 +149,8 @@ TODO. See the data dictionary (`dataset/DATA_DICTIONARY.md`) once it exists. Rea
 
 | Workstream | Owner |
 |---|---|
-| Edge and firmware (ESP32, Nano 33 IoT, BLE, MQTT client on devices) | Gaël RÖTHLIN |
-| Backend and rules (Docker Compose, Node-RED, InfluxDB, Telegram) | Théo BLESSING |
-| Simulation, data and visualization (simulators, Grafana, dataset) | Harry BOISSELOT |
+| Edge and firmware (ESP32, Nano 33 IoT, BLE, MQTT client on devices) | TODO: write the GitHub handle |
+| Backend and rules (Docker Compose, Node-RED, InfluxDB, Telegram) | TODO |
+| Simulation, data and visualization (simulators, Grafana, dataset) | TODO |
 
 Everyone commits under their own name and reviews someone else's pull requests.

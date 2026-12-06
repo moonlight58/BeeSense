@@ -12,7 +12,7 @@ DHT dht(DHT_PIN, DHT11);
 WiFiClient net;
 MQTTClient mqtt(512);
 
-const char* TOPIC_STATUS = "hive/" HIVE_ID "/status";
+const char* TOPIC_STATUS = "hive/" HIVE_ID "/node/status";
 const char* TOPIC_TEMP   = "hive/" HIVE_ID "/brood_temp/state";
 const char* TOPIC_HUM    = "hive/" HIVE_ID "/humidity/state";
 
@@ -52,8 +52,8 @@ void connectMqtt() {
   while (!mqtt.connected()) {
     Serial.print("MQTT...");
     mqtt.setWill(TOPIC_STATUS, "offline", true, 1);   // retained, QoS 1
-    if (mqtt.connect(HIVE_ID "-brood")) {
-      Serial.println(" connected");
+    if (mqtt.connect(HIVE_ID "-node")) {
+        Serial.println(" connected");
       mqtt.publish(TOPIC_STATUS, "online", true, 1);
       mqtt.subscribe("hive/" HIVE_ID "/cmd/#", 1);
     } else {
