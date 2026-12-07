@@ -1,9 +1,12 @@
-# Python image, available for x86-64 (your laptop) and arm64 (Raspberry Pi 4/5)
+# Python image
 FROM python:3.14.10-alpine
-WORKDIR /simulation
+WORKDIR /usr/src/app
+
 # Copy the dependencies list first
 COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 
+COPY . .
+
 # Never run as root inside the container
-CMD ["python3", "virtual_hive.py"]
+CMD ["python", "virtual_hive.py"]

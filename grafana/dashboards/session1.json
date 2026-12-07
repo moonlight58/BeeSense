@@ -1,10 +1,7 @@
 {
-  "uid": "session1-smart-home",
-  "title": "Session 1 · Smart home & pipeline health",
-  "tags": [
-    "iot-data-streams",
-    "session-1"
-  ],
+  "uid": "simulated-hives",
+  "title": "Simulated Hives",
+  "tags": ["iot-data-streams", "session-1"],
   "timezone": "browser",
   "refresh": "5s",
   "time": {
@@ -19,7 +16,7 @@
     {
       "id": 1,
       "type": "row",
-      "title": "Pipeline health — is Node-RED keeping up?",
+      "title": "Hives - Pipeline of devices",
       "collapsed": false,
       "gridPos": {
         "x": 0,
@@ -76,9 +73,7 @@
       },
       "options": {
         "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
+          "calcs": ["lastNotNull"],
           "fields": "",
           "values": false
         },
@@ -136,9 +131,7 @@
       },
       "options": {
         "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
+          "calcs": ["lastNotNull"],
           "fields": "",
           "values": false
         },
@@ -203,9 +196,7 @@
       },
       "options": {
         "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
+          "calcs": ["lastNotNull"],
           "fields": "",
           "values": false
         },
@@ -267,9 +258,7 @@
       },
       "options": {
         "reduceOptions": {
-          "calcs": [
-            "sum"
-          ],
+          "calcs": ["sum"],
           "fields": "",
           "values": false
         },
@@ -335,9 +324,7 @@
       },
       "options": {
         "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
+          "calcs": ["lastNotNull"],
           "fields": "",
           "values": false
         },
@@ -350,7 +337,7 @@
     {
       "id": 7,
       "type": "timeseries",
-      "title": "Throughput and delay",
+      "title": "The data from the simulated hives",
       "datasource": {
         "type": "influxdb",
         "uid": "influxdb"
@@ -437,7 +424,7 @@
     {
       "id": 8,
       "type": "row",
-      "title": "Smart home — Path A",
+      "title": "Hive Health - Parameters",
       "collapsed": false,
       "gridPos": {
         "x": 0,
@@ -846,9 +833,7 @@
     {
       "title": "Session 1 dashboards",
       "type": "dashboards",
-      "tags": [
-        "session-1"
-      ],
+      "tags": ["session-1"],
       "asDropdown": false,
       "includeVars": false,
       "keepTime": true

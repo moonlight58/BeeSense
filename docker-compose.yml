@@ -63,26 +63,15 @@ services:
     depends_on: [influxdb]
     restart: unless-stopped
 
-  # A smart-home device. Scale it: docker compose up -d --scale sensor=20
+  # A hive device. Scale it: docker compose up -d --scale sensor=6
   sensor:
-    build: ./sensor-sim
-    image: iot-course/sensor-sim:1.0
+    build: ./simulation
+    image: iot-course/simulation:1.0
     environment:
       MQTT_URL: mqtt://mosquitto:1883
       PROFILE: home
-      RATE_HZ: ${HOME_RATE_HZ:-0.2} # one message every 5 s
-    depends_on: [mosquitto]
-    restart: unless-stopped
-
-  # A production-line machine: same image, other settings. Only starts with --profile factory.
-  machine:
-    build: ./sensor-sim
-    image: iot-course/sensor-sim:1.0
-    profiles: [factory]
-    environment:
-      MQTT_URL: mqtt://mosquitto:1883
-      PROFILE: factory
-      RATE_HZ: ${FACTORY_RATE_HZ:-50} # 50 messages per second per machine
+      RATE_HZ: 10000 # one message every 5 s
+      SIM_DAY_SECONDS: 6
     depends_on: [mosquitto]
     restart: unless-stopped
 
