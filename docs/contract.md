@@ -1,6 +1,6 @@
 # BeeSense interface contract
 
-Version 0.2 (draft). This file is the single source of truth for what flows over MQTT. The edge firmware, the simulators and the Node-RED flows all follow it. If you need to change something, change this file in the same pull request.
+Version 0.3 (draft). This file is the single source of truth for what flows over MQTT. The edge firmware, the simulators and the Node-RED flows all follow it. If you need to change something, change this file in the same pull request.
 
 Legend: ✅ implemented and tested on the real board, 🟡 proposed, to be agreed by the whole group.
 
@@ -30,8 +30,8 @@ QoS 1, not retained. One measurement per topic, one message per reading.
 | `sound_level` | `dB` | INMP441, computed on the board | 30 s | 🟡 |
 | `dominant_hz` | `Hz` | INMP441, FFT on the board | 30 s | 🟡 |
 | `band_400_500` | `au` | INMP441, energy in the 400-500 Hz band (definition to be written when the FFT code exists) | 30 s | 🟡 |
-| `tilt` | `deg` | Nano 33 IoT IMU | 30 s | 🟡 |
-| `vibration` | `g` | Nano 33 IoT IMU (RMS over the interval) | 30 s | 🟡 |
+| `tilt` | `deg` | Nano 33 IoT IMU | 10 s | ✅ |
+| `vibration` | `g` | Nano 33 IoT IMU | 30 s | ✅ |
 
 Payload:
 
@@ -44,6 +44,15 @@ Payload:
 | `ts` | string | UTC time of the reading |
 | `value` | number | the measurement |
 | `unit` | string | one of the units in the table above |
+
+### Definitions
+
+| Sensor | Definition |
+|---|---|
+| `tilt` | Angle in degrees between the mean gravity vector over the last 10 s and the board's z axis. 0° means the board lies flat, face up. Averaging first removes most of the vibration from the angle. Range 0 to 180. Needs the board mounted flat on the hive when the hive is upright |
+| `vibration` | Standard deviation of the acceleration magnitude (accelerometer, about 104 Hz) over the last 30 s, in g. Near 0.001 to 0.003 g at rest, above 0.1 g while the board is handled |
+
+Why tilt is published every 10 s: rule 5 (knocked over) needs tilt above 20° for 30 s. At 10 s that is three consecutive messages, so Node-RED can check a real duration. At 30 s it would fire on a single message and take up to 30 s to notice. Simulators must use the same rate and the same definitions.
 
 Why one measurement per topic: it maps directly to one InfluxDB field per message, and a missing sensor shows up as a missing topic, which Node-RED rule 6 can detect.
 
@@ -109,3 +118,4 @@ The dataset needs to say whether a row came from real hardware or from a simulat
 |---|---|
 | 0.1 | First draft from the working ESP32 + DHT11 node |
 | 0.2 | Presence moved from `hive/<hive_id>/status` to `hive/<hive_id>/<device>/status` so several devices per hive do not overwrite each other. ESP32 client id is now `<hive_id>-node` |
+| 0.3 | `tilt` published every 10 s (was 30 s) so rule 5 can check a 30 s duration. Definitions of `tilt` and `vibration` added. Both sensors tested on the real Nano 33 IoT (✅) |

@@ -16,7 +16,9 @@ A beekeeper with several hives has to open them to know what is happening, which
 |---|---|
 | Mosquitto broker | running (Docker) |
 | ESP32 brood node (DHT11 stand-in): Wi-Fi, NTP, MQTT QoS 1, retained status, Last Will, command subscription | working |
-| Scale (HX711), microphone (INMP441), Nano 33 IoT + BLE | not started |
+| Nano 33 IoT body node: IMU tilt and vibration over Wi-Fi MQTT, own presence topic and Last Will | working |
+| Scale (HX711), microphone (INMP441) | not started (parts not received) |
+| BLE link Nano to ESP32 | not started (Wi-Fi version is the fallback) |
 | Node-RED rules, InfluxDB, Grafana | TODO |
 | Python simulators | TODO |
 | One-command `docker compose up` | TODO |
@@ -79,9 +81,12 @@ The full specification is in [docs/contract.md](docs/contract.md). Summary:
 ├── docs/
 │   └── contract.md            interface contract (topics, payloads, units)
 ├── firmware/
-│   └── brood_node/            ESP32 sketch (Arduino framework)
+│   ├── brood_node/            ESP32 sketch (Arduino framework)
+│   └── body_node/             Arduino Nano 33 IoT sketch (IMU)
 ├── mosquitto/
 │   └── mosquitto.conf         broker configuration
+├── scripts/
+│   └── dev-up.sh              brings up the dev network (Docker, broker, AP, forwarding)
 └── README.md
 ```
 
@@ -123,6 +128,19 @@ Libraries (Library Manager): `MQTT` by Joel Gaehwiler, `DHT sensor library` by A
 
 Expected output: `Got IP`, `NTP ok`, `MQTT connected`, then two messages every 30 s.
 
+### Nano 33 IoT firmware
+
+Board: `Arduino NANO 33 IoT` (core `Arduino SAMD Boards`, fqbn `arduino:samd:nano_33_iot`). The IMU is built in, so there is no wiring.
+
+Libraries: `WiFiNINA`, `Arduino_LSM6DS3`, `MQTT` by Joel Gaehwiler.
+
+1. Copy `secrets.h` from `firmware/brood_node/` into `firmware/body_node/` (each sketch folder needs its own copy, and it stays git-ignored).
+2. Mount the board flat, face up. Flash `firmware/body_node/body_node.ino` and open the Serial Monitor at 115200 baud.
+
+Expected output: `Got IP`, `MQTT connected`, then a `tilt` message every 10 s and a `vibration` message every 30 s. Flat on a table, tilt reads about 0° and vibration about 0.001 g.
+
+If the Wi-Fi module will not connect, its NINA firmware may need updating (the sketch prints its version at boot).
+
 ## Development network notes
 
 The ESP32 could not join the Freebox, so development uses a Wi-Fi access point created on the laptop. Things that went wrong, so nobody loses an afternoon on them again:
@@ -136,6 +154,7 @@ The ESP32 could not join the Freebox, so development uses a Wi-Fi access point c
   sudo iptables -I DOCKER-USER -o wlan0 -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT
   ```
 - **One radio:** `wlan0` is either an AP or a client. Joining another Wi-Fi takes the AP down.
+- **After a reboot:** run `scripts/dev-up.sh`. It starts Docker, the broker and the AP and re-applies the forwarding rules, which do not survive a reboot.
 
 ## Measurements
 
