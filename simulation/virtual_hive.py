@@ -4,7 +4,6 @@ Simulateur MQTT d'une ruche virtuelle.
 
 Variables d'environnement :
   MQTT_URL       mqtt://localhost:1883
-  HIVE_ID        identifiant unique (défaut: hive-sim-<suffixe aléatoire>)
   RATE_HZ        fréquence de publication (défaut: 1 message/s)
   SIM_DAY_SECONDS durée d'un jour simulé en secondes (défaut: 86400)
   SEASON         spring | summer | autumn | winter (défaut: summer)
@@ -25,7 +24,7 @@ import paho.mqtt.client as mqtt
 
 
 MQTT_URL = os.getenv("MQTT_URL", "mqtt://localhost:1883")
-HIVE_ID = os.getenv("HIVE_ID", "hive-sim-" + uuid.uuid4().hex[:8])
+HIVE_ID = "hive-"+uuid.uuid4().hex[:8]+"-sim"
 RATE_HZ = max(0.05, float(os.getenv("RATE_HZ", "1")))
 SIM_DAY_SECONDS = max(60.0, float(os.getenv("SIM_DAY_SECONDS", "86400")))
 SEASON = os.getenv("SEASON", "summer").lower()
@@ -33,9 +32,10 @@ SWARM_CHANCE = max(0.0, float(os.getenv("SWARM_CHANCE", "0.015")))
 
 TOPICS = {
     "root": f"hive/{HIVE_ID}",
-    "status": f"hive/{HIVE_ID}/sim/status",
+    "status": f"hive/{HIVE_ID}/status",
     "cmd": f"hive/{HIVE_ID}/cmd/#",
 }
+
 SENSORS = {
     "brood_temp": ("temperatureC", "C"),
     "humidity": ("humidityPct", "%"),
