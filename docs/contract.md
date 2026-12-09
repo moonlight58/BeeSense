@@ -9,7 +9,7 @@ Legend: ✅ implemented and tested on the real board, 🟡 proposed, to be agree
 | Item | Rule |
 |---|---|
 | Topic root | `hive/<hive_id>/...` |
-| `hive_id` | lowercase unique identifier. `hive01` is reserved for real bench hardware; simulated hives use `hive-sim-<suffix>` (for example `hive-sim-a1b2c3d4`). Never run hardware and a simulator with the same ID. |
+| `hive_id` | lowercase unique identifier. `hive01` is reserved for real bench hardware; simulated hives use `hive-<suffix>-sim` (for example `hive-a1b2c3d4-sim`). Never run hardware and a simulator with the same ID. |
 | Sensor names | lowercase `snake_case` |
 | Time | UTC, ISO 8601 with `Z`, e.g. `2026-12-06T13:23:24Z`, taken from NTP on the device |
 | Numbers | JSON numbers, dot as decimal separator, 1 decimal for most values |
@@ -119,7 +119,7 @@ Every telemetry message carries `source`: simulator messages use `sim`; current 
 1. ~~Presence with several devices per hive.~~ Resolved in 0.2: presence is per device, `hive/<hive_id>/<device>/status`.
 2. **Command acknowledgement.** Proposal: the device answers on `hive/<hive_id>/cmd_ack/<action>` with `{"ts":...,"ok":true}`. It makes commands visible and measurable in the demo.
 3. **Outdoor weather.** Node-RED polls Open-Meteo every 10 minutes. Does it republish to MQTT (for example `weather/outdoor/<measurement>/state`), or does it write straight to InfluxDB? Republishing keeps everything in one pipeline and in the dataset.
-4. ~~Hive ids.~~ Resolved in 0.5: `hive01` is reserved for bench hardware; simulator IDs use `hive-sim-<suffix>` and must be unique.
+4. ~~Hive ids.~~ Resolved in 0.5: `hive01` is reserved for bench hardware; simulator IDs use `hive-<suffix>-sim` and must be unique.
 5. **Timestamp when NTP fails.** Proposal: the device still publishes, with `"ts":null`, and the ingest flow substitutes its own receive time and marks it.
 
 ## 8. Change log
