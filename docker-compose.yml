@@ -69,9 +69,7 @@ services:
     image: iot-course/simulation:1.0
     environment:
       MQTT_URL: mqtt://mosquitto:1883
-      PROFILE: home
-      RATE_HZ: 10000 # one message every 5 s
-      SIM_DAY_SECONDS: 6
+      RATE_HZ: 1 # one message every 5 s
     depends_on: [mosquitto]
     restart: unless-stopped
 

@@ -19,16 +19,16 @@ import os
 import random
 import signal
 import time
+import uuid
 from datetime import datetime, timezone
 from urllib.parse import urlparse
-
 import paho.mqtt.client as mqtt
 
 
 MQTT_URL = os.getenv("MQTT_URL", "mqtt://localhost:1883")
-HIVE_ID = os.getenv("HIVE_ID", "hive-01")
-RATE_HZ = max(0.05, float(os.getenv("RATE_HZ", "100")))
-SIM_DAY_SECONDS = max(60.0, float(os.getenv("SIM_DAY_SECONDS", "50")))
+HIVE_ID = "hive-"+uuid.uuid4().hex[:8]
+RATE_HZ = max(0.05, float(os.getenv("RATE_HZ", "1")))
+SIM_DAY_SECONDS = max(60.0, float(os.getenv("SIM_DAY_SECONDS", "86400")))
 SEASON = os.getenv("SEASON", "summer").lower()
 SWARM_CHANCE = max(0.0, float(os.getenv("SWARM_CHANCE", "0.015")))
 
