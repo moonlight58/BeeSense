@@ -1,6 +1,6 @@
 # BeeSense interface contract
 
-Version 0.4 (draft). This file is the single source of truth for what flows over MQTT. The edge firmware, the simulators and the Node-RED flows all follow it. If you need to change something, change this file in the same pull request.
+Version 0.5. This file is the single source of truth for what flows over MQTT. Hardware and simulator telemetry use the same per-sensor topics and payload shape.
 
 Legend: ✅ implemented and tested on the real board, 🟡 proposed, to be agreed by the whole group.
 
@@ -9,12 +9,12 @@ Legend: ✅ implemented and tested on the real board, 🟡 proposed, to be agree
 | Item | Rule |
 |---|---|
 | Topic root | `hive/<hive_id>/...` |
-| `hive_id` | lowercase, two-digit counter: `hive01`, `hive02`, ... |
+| `hive_id` | lowercase unique identifier. `hive01` is reserved for real bench hardware; simulated hives use `hive-sim-<suffix>` (for example `hive-sim-a1b2c3d4`). Never run hardware and a simulator with the same ID. |
 | Sensor names | lowercase `snake_case` |
 | Time | UTC, ISO 8601 with `Z`, e.g. `2026-12-06T13:23:24Z`, taken from NTP on the device |
 | Numbers | JSON numbers, dot as decimal separator, 1 decimal for most values |
 | Units | fixed per sensor (section 2). A unit never changes without a version bump of this file |
-| Encoding | UTF-8 JSON for telemetry and commands, plain text for `status` |
+| Encoding | UTF-8 JSON for telemetry and commands, plain text (`online`/`offline`) for `status` |
 | Broker | Mosquitto, port 1883, no TLS and anonymous access during development |
 
 ## 2. Telemetry
@@ -36,7 +36,7 @@ QoS 1, not retained. One measurement per topic, one message per reading.
 Payload:
 
 ```json
-{"ts":"2026-12-06T13:23:24Z","value":21.4,"unit":"C"}
+{"ts":"2026-12-06T13:23:24Z","value":21.4,"unit":"C","source":"real_bench"}
 ```
 
 | Field | Type | Meaning |
@@ -44,6 +44,11 @@ Payload:
 | `ts` | string | UTC time of the reading |
 | `value` | number | the measurement |
 | `unit` | string | one of the units in the table above |
+| `source` | string | `real_bench` for measurements from the bench hardware; `sim` for generated measurements |
+
+Both sources publish the same topic shape, `hive/<hive_id>/<sensor>/state`. The source is not encoded as a `/sim` topic level: source labels and reserved ID ranges keep data distinct while Node-RED can subscribe to one wildcard. Simulator-only variables use the same shape with named sensor topics (`nectar_gain`, `population`, `foraging_activity`, `swarm`) and document their units in the simulator.
+
+Simulator model outputs also use this payload shape: `nectar_gain` (`kg/s`), `population` (`bees`), `foraging_activity` (`ratio`, 0–1), and `swarm` (`bool`, encoded as numeric 1 or 0).
 
 ### Definitions
 
@@ -72,7 +77,7 @@ Each device that holds its own MQTT session publishes its own presence, so devic
 |---|---|---|---|
 | `node` | the ESP32 hive node | `<hive_id>-node` | ✅ |
 | `body` | the Nano 33 IoT body sensor | `<hive_id>-body` | 🟡 |
-| `sim` | a simulated hive (one process per hive) | `<hive_id>-sim` | 🟡 |
+| `sim` | simulator process for one simulated hive | `<hive_id>` | ✅ |
 
 Client ids must be unique on the broker. Two clients with the same id kick each other off.
 
@@ -101,7 +106,7 @@ QoS 1, not retained, JSON object payload. Devices subscribe to `hive/<hive_id>/c
 
 The dataset needs to say whether a row came from real hardware or from a simulator.
 
-🟡 Proposal: simulators add `"source":"sim"` to every payload. Messages from real devices have no `source` field, and the ingest flow stamps them `real_bench` (while only bench data exists) or `real` (once a real hive is instrumented). The ingest flow is the only place that decides this.
+Every telemetry message carries `source`: simulator messages use `sim`; current hardware bench measurements use `real_bench`. A future instrumented apiary can use `real`. Hive ID allocation and this field must agree. Presence/status messages are not telemetry and have no source field.
 
 ## 6. Faults and missing data
 
@@ -114,7 +119,7 @@ The dataset needs to say whether a row came from real hardware or from a simulat
 1. ~~Presence with several devices per hive.~~ Resolved in 0.2: presence is per device, `hive/<hive_id>/<device>/status`.
 2. **Command acknowledgement.** Proposal: the device answers on `hive/<hive_id>/cmd_ack/<action>` with `{"ts":...,"ok":true}`. It makes commands visible and measurable in the demo.
 3. **Outdoor weather.** Node-RED polls Open-Meteo every 10 minutes. Does it republish to MQTT (for example `weather/outdoor/<measurement>/state`), or does it write straight to InfluxDB? Republishing keeps everything in one pipeline and in the dataset.
-4. **Hive ids.** Proposal: `hive01` is the real bench node, `hive02` to `hive07` are the six simulated hives.
+4. ~~Hive ids.~~ Resolved in 0.5: `hive01` is reserved for bench hardware; simulator IDs use `hive-sim-<suffix>` and must be unique.
 5. **Timestamp when NTP fails.** Proposal: the device still publishes, with `"ts":null`, and the ingest flow substitutes its own receive time and marks it.
 
 ## 8. Change log
@@ -125,3 +130,4 @@ The dataset needs to say whether a row came from real hardware or from a simulat
 | 0.2 | Presence moved from `hive/<hive_id>/status` to `hive/<hive_id>/<device>/status` so several devices per hive do not overwrite each other. ESP32 client id is now `<hive_id>-node` |
 | 0.3 | `tilt` published every 10 s (was 30 s) so rule 5 can check a 30 s duration. Definitions of `tilt` and `vibration` added. Both sensors tested on the real Nano 33 IoT (✅) |
 | 0.4 | Audio sensors documented as coming from a KY-037 analog microphone instead of the INMP441. `sound_level` unit changed from `dB` to `dBFS` (uncalibrated, relative). Definitions of `sound_level`, `dominant_hz` and `band_400_500` added |
+| 0.5 | Standardized hardware and simulator telemetry on per-sensor `/state` topics and a common payload with explicit source; reserved distinct hive ID schemes; made simulator presence plain-text and commands use the shared command root |

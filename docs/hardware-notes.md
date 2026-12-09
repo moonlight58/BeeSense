@@ -10,7 +10,7 @@ This page records where the real hardware differs from the project proposal, why
 | DS18B20 + SHT31 | DHT11 (stand-in) | Only the DHT11 was available | Accuracy about ±2 °C, whole-degree resolution. Not suitable for validating the 37 °C overheating threshold precisely |
 | Load cells + HX711 | HX711 board with bathroom-scale 3-wire load cells (lent), not yet wired | Available from a professor | Needs the cells combined into a full bridge. Not yet tested |
 
-All "real" rows in the dataset come from bench tests, not from an instrumented hive. The `source` field says which rows are real bench data and which are simulated.
+All hardware readings published by this setup come from bench tests, not from an instrumented hive. Firmware marks them `source=real_bench`; simulator readings use `source=sim` and distinct `hive-sim-<suffix>` IDs. Both use `hive/<hive_id>/<sensor>/state` and the same `{ts,value,unit,source}` payload shape (see [the MQTT contract](contract.md)).
 
 ## Microphone: KY-037 instead of INMP441
 
@@ -54,4 +54,4 @@ Carry these points into `dataset/DATA_DICTIONARY.md` when it is written:
 - `sound_level`, `dominant_hz`, `band_400_500`: produced by a KY-037 analog microphone on the ESP32 ADC, not an INMP441. Uncalibrated. Compare only within one hive or one microphone.
 - `sound_level` is in dBFS (relative to ADC full scale), not dB SPL.
 - `brood_temp_c` and `humidity_pct` from the real node come from a DHT11 (±2 °C).
-- Real-sensor rows are bench data. Labels on simulated rows come from the simulator's own event log, so a model trained on them learns the simulator's assumptions, not real swarming.
+- Hardware rows are bench data. Labels on simulated rows come from the simulator's own event log, so a model trained on them learns the simulator's assumptions, not real swarming.

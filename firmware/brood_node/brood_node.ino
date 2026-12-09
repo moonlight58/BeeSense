@@ -73,7 +73,7 @@ void publishValue(const char* topic, float value, const char* unit) {
 
   char buf[160];
   snprintf(buf, sizeof(buf),
-      "{\"ts\":\"%s\",\"value\":%.1f,\"unit\":\"%s\"}", ts, value, unit);
+      "{\"ts\":\"%s\",\"value\":%.1f,\"unit\":\"%s\",\"source\":\"real_bench\"}", ts, value, unit);
   mqtt.publish(topic, buf, false, 1);                 // not retained, QoS 1
   Serial.printf("%s %s\n", topic, buf);
 }

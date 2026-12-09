@@ -86,7 +86,7 @@ void publishValue(const char* topic, float value, const char* unit, int decimals
   else strcpy(tsField, "null");   // ingest flow substitutes its own receive time
 
   char buf[160];
-  snprintf(buf, sizeof(buf), "{\"ts\":%s,\"value\":%.*f,\"unit\":\"%s\"}",
+  snprintf(buf, sizeof(buf), "{\"ts\":%s,\"value\":%.*f,\"unit\":\"%s\",\"source\":\"real_bench\"}",
            tsField, decimals, value, unit);
   mqtt.publish(topic, buf, false, 1);                    // not retained, QoS 1
   Serial.print(topic);

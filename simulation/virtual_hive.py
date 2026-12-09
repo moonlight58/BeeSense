@@ -4,7 +4,7 @@ Simulateur MQTT d'une ruche virtuelle.
 
 Variables d'environnement :
   MQTT_URL       mqtt://localhost:1883
-  HIVE_ID        identifiant de la ruche (défaut: hive-01)
+  HIVE_ID        identifiant unique (défaut: hive-sim-<suffixe aléatoire>)
   RATE_HZ        fréquence de publication (défaut: 1 message/s)
   SIM_DAY_SECONDS durée d'un jour simulé en secondes (défaut: 86400)
   SEASON         spring | summer | autumn | winter (défaut: summer)
@@ -20,23 +20,30 @@ import random
 import signal
 import time
 import uuid
-from datetime import datetime, timezone
 from urllib.parse import urlparse
 import paho.mqtt.client as mqtt
 
 
 MQTT_URL = os.getenv("MQTT_URL", "mqtt://localhost:1883")
-HIVE_ID = "hive-"+uuid.uuid4().hex[:8]
+HIVE_ID = os.getenv("HIVE_ID", "hive-sim-" + uuid.uuid4().hex[:8])
 RATE_HZ = max(0.05, float(os.getenv("RATE_HZ", "1")))
 SIM_DAY_SECONDS = max(60.0, float(os.getenv("SIM_DAY_SECONDS", "86400")))
 SEASON = os.getenv("SEASON", "summer").lower()
 SWARM_CHANCE = max(0.0, float(os.getenv("SWARM_CHANCE", "0.015")))
 
-ROOT = f"hive/{HIVE_ID}/sim"
 TOPICS = {
-    "telemetry": f"{ROOT}/telemetry",
-    "status": f"{ROOT}/status",
-    "cmd": f"{ROOT}/cmd",
+    "root": f"hive/{HIVE_ID}",
+    "status": f"hive/{HIVE_ID}/sim/status",
+    "cmd": f"hive/{HIVE_ID}/cmd/#",
+}
+SENSORS = {
+    "brood_temp": ("temperatureC", "C"),
+    "humidity": ("humidityPct", "%"),
+    "weight": ("weightKg", "kg"),
+    "nectar_gain": ("nectarGainKg", "kg/s"),
+    "population": ("population", "bees"),
+    "foraging_activity": ("foragingActivity", "ratio"),
+    "swarm": ("swarm", "bool"),
 }
 
 SEASON_FACTOR = {
@@ -158,11 +165,6 @@ class VirtualHive:
 
         self.seq += 1
         return {
-            "deviceId": HIVE_ID,
-            "kind": "virtual_hive",
-            "zone": "simulated",
-            "seq": self.seq,
-            "ts": int(now * 1000),
             "simulatedHour": round(hour, 2),
             "season": SEASON,
             "temperatureC": round(measured_temp, 2),
@@ -215,7 +217,7 @@ client = mqtt.Client(
 )
 client.will_set(
     TOPICS["status"],
-    json.dumps({"online": False, "deviceId": HIVE_ID}),
+    "offline",
     qos=1,
     retain=True,
 )
@@ -223,19 +225,20 @@ client.will_set(
 
 def on_connect(client, userdata, flags, reason_code, properties):
     if reason_code == 0:
-        print(f"[{HIVE_ID}] connecté à {MQTT_URL} ; publication sur {TOPICS['telemetry']}")
+        print(f"[{HIVE_ID}] connecté à {MQTT_URL} ; publication sous {TOPICS['root']}/<sensor>/state")
         client.publish(
             TOPICS["status"],
-            json.dumps({"online": True, "kind": "virtual_hive", "zone": "simulated"}),
+            "online",
             qos=1,
             retain=True,
         )
-        client.subscribe(TOPICS["cmd"])
+        client.subscribe(TOPICS["cmd"], qos=1)
 
 
 def on_message(client, userdata, msg):
     try:
         payload = json.loads(msg.payload.decode("utf-8"))
+        payload.setdefault("action", msg.topic.rsplit("/", 1)[-1])
         hive.command(payload)
         print(f"[{HIVE_ID}] commande reçue : {payload}")
     except (ValueError, UnicodeDecodeError) as exc:
@@ -263,15 +266,19 @@ try:
     while running:
         started = time.monotonic()
         if not hive.paused and client.is_connected():
-            payload = hive.update(time.time())
-            client.publish(TOPICS["telemetry"], json.dumps(payload), qos=0)
+            state = hive.update(time.time())
+            ts = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+            for sensor, (field, unit) in SENSORS.items():
+                value = int(state[field]) if isinstance(state[field], bool) else state[field]
+                payload = {"ts": ts, "value": value, "unit": unit, "source": "sim"}
+                client.publish(f"{TOPICS['root']}/{sensor}/state", json.dumps(payload), qos=1)
         remaining = interval - (time.monotonic() - started)
         if remaining > 0:
             time.sleep(remaining)
 finally:
     client.publish(
         TOPICS["status"],
-        json.dumps({"online": False, "deviceId": HIVE_ID}),
+        "offline",
         qos=1,
         retain=True,
     )

@@ -1,6 +1,6 @@
 # Session 1 · Path A (slow data) stack: runs the same on a laptop and on a Raspberry Pi (arm64).
 #
-#   docker compose up -d --build                 start the stack with 1 simulated device
+#   docker compose up -d --build                 start the stack with 1 simulated hive
 #   docker compose up -d --scale sensor=20       20 devices
 #   docker compose --profile factory up -d --scale machine=20     the "production line" (cliff demo)
 #   docker compose down                          stop (add -v to also delete the data)
@@ -69,7 +69,7 @@ services:
     image: iot-course/simulation:1.0
     environment:
       MQTT_URL: mqtt://mosquitto:1883
-      RATE_HZ: 1 # one message every 5 s
+      RATE_HZ: 1 # simulator publishes each sensor once per second
     depends_on: [mosquitto]
     restart: unless-stopped
 

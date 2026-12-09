@@ -21,7 +21,7 @@ A beekeeper with several hives has to open them to know what is happening, which
 | Scale: HX711 and load cells in hand, not wired yet | not started |
 | BLE link Nano to ESP32 | not started (Wi-Fi version is the fallback) |
 | Node-RED rules, InfluxDB, Grafana | TODO |
-| Python simulators | TODO |
+| Python simulator | publishes contract-shaped sensor readings under unique simulated hive IDs |
 | One-command `docker compose up` | TODO |
 | Dataset and data dictionary | TODO |
 
@@ -63,7 +63,7 @@ Protocols: MQTT (telemetry, commands, presence), BLE (Nano 33 IoT to ESP32 gatew
 
 ## Data flow
 
-1. Devices publish one reading per topic to `hive/<hive_id>/<sensor>/state`.
+1. Hardware and simulators publish one reading per topic to `hive/<hive_id>/<sensor>/state` using the same JSON shape. `hive01` is bench hardware; simulators use unique `hive-sim-<suffix>` IDs. Every reading carries `source` (`real_bench` or `sim`).
 2. Node-RED subscribes, writes every reading to InfluxDB and evaluates the six rules.
 3. Rules can send a Telegram notification and publish a command back to `hive/<hive_id>/cmd/<action>`.
 4. Grafana reads InfluxDB for the operations and business dashboards.
@@ -75,9 +75,11 @@ The full specification is in [docs/contract.md](docs/contract.md). Summary:
 
 | Topic | Payload | QoS | Retained |
 |---|---|---|---|
-| `hive/<hive_id>/<sensor>/state` | `{"ts":"2026-12-06T13:23:24Z","value":21.4,"unit":"C"}` | 1 | no |
+| `hive/<hive_id>/<sensor>/state` | `{"ts":"2026-12-06T13:23:24Z","value":21.4,"unit":"C","source":"sim"}` (hardware uses `real_bench`) | 1 | no |
 | `hive/<hive_id>/<device>/status` | `online` / `offline` (Last Will), device is `node`, `body` or `sim` | 1 | yes |
 | `hive/<hive_id>/cmd/<action>` | JSON object | 1 | no |
+
+`node`, `body`, and `sim` are device names in the retained presence topic. They describe the ESP32, Nano body sensor, or simulator process. They are not telemetry namespaces: both hardware and simulated readings use the sensor topic shape above; `hive_id` and the payload's `source` distinguish their origin.
 
 ## Repository layout
 
@@ -98,7 +100,7 @@ The full specification is in [docs/contract.md](docs/contract.md). Summary:
 └── README.md
 ```
 
-This will grow as the other workstreams land (`simulator/`, `nodered/`, `grafana/`, `docker-compose.yml`, `dataset/`).
+The simulator publishes the shared per-sensor `/state` format; see [docs/contract.md](docs/contract.md) for topic and source rules.
 
 ## How to run
 
@@ -170,7 +172,7 @@ TODO, to be filled on the Raspberry Pi: `docker stats` per container, messages p
 
 ## Dataset
 
-TODO. See the data dictionary (`dataset/DATA_DICTIONARY.md`) once it exists. Real-sensor rows come from bench tests (with a KY-037 microphone and a DHT11, see the hardware notes) and simulated rows come from the simulators; the `source` column says which, and the labels on simulated events come from the simulator's own injection log.
+Real-sensor rows come from bench tests, not an instrumented hive, and carry `source=real_bench`. Generated rows carry `source=sim`; simulated hives have distinct IDs. Labels on simulated events come from the simulator's injection log.
 
 ## Team and ownership
 
