@@ -5,7 +5,7 @@
   "timezone": "browser",
   "refresh": "5s",
   "time": {
-    "from": "now-15m",
+    "from": "now-24h",
     "to": "now"
   },
   "schemaVersion": 39,
@@ -82,7 +82,7 @@
         "textMode": "value",
         "justifyMode": "center"
       },
-      "description": "Devices seen by Node-RED in the last 30 s"
+      "description": "Nombre de ruches vues par Node-RED au cours des 30 dernières secondes."
     },
     {
       "id": 3,
@@ -139,7 +139,8 @@
         "graphMode": "area",
         "textMode": "value",
         "justifyMode": "center"
-      }
+      },
+      "description": "Nombre de messages reçus pendant la dernière fenêtre de mesure."
     },
     {
       "id": 4,
@@ -205,7 +206,7 @@
         "textMode": "value",
         "justifyMode": "center"
       },
-      "description": "Time between the device creating a reading and Node-RED handling it"
+      "description": "Délai maximal entre l'horodatage de la ruche et le traitement Node-RED."
     },
     {
       "id": 5,
@@ -267,7 +268,7 @@
         "textMode": "value",
         "justifyMode": "center"
       },
-      "description": "Gaps in each device's sequence number"
+      "description": "Écarts de séquence cumulés dans la période sélectionnée."
     },
     {
       "id": 6,
@@ -332,7 +333,8 @@
         "graphMode": "area",
         "textMode": "value",
         "justifyMode": "center"
-      }
+      },
+      "description": "Mémoire heap du processus Node-RED, en Mo."
     },
     {
       "id": 7,
@@ -356,7 +358,7 @@
             "uid": "influxdb"
           },
           "rawQuery": true,
-          "query": "SELECT mean(\"msgs\") FROM \"pipeline\" WHERE $timeFilter GROUP BY time($__interval) fill(none)",
+          "query": "SELECT count(\"seq\") FROM \"virtual_hive\" WHERE $timeFilter AND (\"deviceId\" =~ /^$deviceId$/) AND (\"zone\" =~ /^$zone$/) GROUP BY time($__interval) fill(none)",
           "resultFormat": "time_series",
           "alias": "messages / s"
         },
@@ -367,7 +369,7 @@
             "uid": "influxdb"
           },
           "rawQuery": true,
-          "query": "SELECT max(\"latency_max_ms\") FROM \"pipeline\" WHERE $timeFilter GROUP BY time($__interval) fill(none)",
+          "query": "SELECT mean(\"weightKg\") FROM \"virtual_hive\" WHERE $timeFilter AND (\"deviceId\" =~ /^$deviceId$/) AND (\"zone\" =~ /^$zone$/) GROUP BY time($__interval), \"deviceId\" fill(none)",
           "resultFormat": "time_series",
           "alias": "max delay (ms)"
         }
@@ -419,7 +421,8 @@
           "mode": "multi",
           "sort": "desc"
         }
-      }
+      },
+      "description": "Activité de télémétrie des ruches et évolution du poids estimé."
     },
     {
       "id": 8,
@@ -456,7 +459,7 @@
             "uid": "influxdb"
           },
           "rawQuery": true,
-          "query": "SELECT mean(\"temperature\") FROM \"climate\" WHERE $timeFilter GROUP BY time($__interval), \"deviceId\" fill(none)",
+          "query": "SELECT mean(\"temperatureC\") FROM \"virtual_hive\" WHERE $timeFilter AND (\"deviceId\" =~ /^$deviceId$/) AND (\"zone\" =~ /^$zone$/) GROUP BY time($__interval), \"deviceId\" fill(none)",
           "resultFormat": "time_series",
           "alias": "$tag_deviceId"
         }
@@ -484,7 +487,8 @@
           "mode": "multi",
           "sort": "desc"
         }
-      }
+      },
+      "description": "Température interne mesurée dans chaque ruche (°C)."
     },
     {
       "id": 10,
@@ -508,14 +512,14 @@
             "uid": "influxdb"
           },
           "rawQuery": true,
-          "query": "SELECT mean(\"humidity\") FROM \"climate\" WHERE $timeFilter GROUP BY time($__interval), \"deviceId\" fill(none)",
+          "query": "SELECT mean(\"humidityPct\") FROM \"virtual_hive\" WHERE $timeFilter AND (\"deviceId\" =~ /^$deviceId$/) AND (\"zone\" =~ /^$zone$/) GROUP BY time($__interval), \"deviceId\" fill(none)",
           "resultFormat": "time_series",
           "alias": "$tag_deviceId"
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "humidity",
+          "unit": "percent",
           "custom": {
             "lineWidth": 2,
             "fillOpacity": 8,
@@ -535,7 +539,8 @@
           "mode": "multi",
           "sort": "desc"
         }
-      }
+      },
+      "description": "Humidité relative mesurée dans chaque ruche (%)."
     },
     {
       "id": 11,
@@ -559,14 +564,14 @@
             "uid": "influxdb"
           },
           "rawQuery": true,
-          "query": "SELECT mean(\"watts\") FROM \"power\" WHERE $timeFilter GROUP BY time($__interval), \"deviceId\" fill(none)",
+          "query": "SELECT mean(\"weightKg\") FROM \"virtual_hive\" WHERE $timeFilter AND (\"deviceId\" =~ /^$deviceId$/) AND (\"zone\" =~ /^$zone$/) GROUP BY time($__interval), \"deviceId\" fill(none)",
           "resultFormat": "time_series",
           "alias": "$tag_deviceId"
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "watt",
+          "unit": "kg",
           "custom": {
             "lineWidth": 2,
             "fillOpacity": 8,
@@ -586,7 +591,8 @@
           "mode": "multi",
           "sort": "desc"
         }
-      }
+      },
+      "description": "Poids estimé de chaque ruche (kg)."
     },
     {
       "id": 12,
@@ -610,7 +616,7 @@
             "uid": "influxdb"
           },
           "rawQuery": true,
-          "query": "SELECT last(\"fan_on\") FROM \"commands\" WHERE $timeFilter GROUP BY time($__interval), \"deviceId\" fill(previous)",
+          "query": "SELECT last(\"swarm\") FROM \"virtual_hive\" WHERE $timeFilter AND (\"deviceId\" =~ /^$deviceId$/) AND (\"zone\" =~ /^$zone$/) GROUP BY time($__interval), \"deviceId\" fill(previous)",
           "resultFormat": "time_series",
           "alias": "$tag_deviceId"
         }
@@ -640,7 +646,8 @@
           "mode": "multi",
           "sort": "desc"
         }
-      }
+      },
+      "description": "État d'essaimage : 1 = essaimage actif, 0 = aucun essaimage."
     },
     {
       "id": 13,
@@ -664,7 +671,7 @@
             "uid": "influxdb"
           },
           "rawQuery": true,
-          "query": "SELECT sum(\"motion\") FROM \"motion\" WHERE $timeFilter GROUP BY time($__interval) fill(0)",
+          "query": "SELECT mean(\"foragingActivity\") FROM \"virtual_hive\" WHERE $timeFilter AND (\"deviceId\" =~ /^$deviceId$/) AND (\"zone\" =~ /^$zone$/) GROUP BY time($__interval) fill(none)",
           "resultFormat": "time_series",
           "alias": "motion detected"
         },
@@ -675,7 +682,7 @@
             "uid": "influxdb"
           },
           "rawQuery": true,
-          "query": "SELECT sum(\"open\") FROM \"door\" WHERE $timeFilter GROUP BY time($__interval) fill(0)",
+          "query": "SELECT mean(\"daylightFactor\") FROM \"virtual_hive\" WHERE $timeFilter AND (\"deviceId\" =~ /^$deviceId$/) AND (\"zone\" =~ /^$zone$/) GROUP BY time($__interval) fill(none)",
           "resultFormat": "time_series",
           "alias": "doors open"
         }
@@ -704,127 +711,57 @@
           "mode": "multi",
           "sort": "desc"
         }
-      }
-    },
-    {
-      "id": 16,
-      "type": "row",
-      "title": "Production line — the cliff demo (compose profile \"factory\")",
-      "collapsed": true,
-      "gridPos": {
-        "x": 0,
-        "y": 35,
-        "w": 24,
-        "h": 1
       },
-      "panels": [
-        {
-          "id": 14,
-          "type": "timeseries",
-          "title": "Vibration by machine (RMS)",
-          "datasource": {
-            "type": "influxdb",
-            "uid": "influxdb"
-          },
-          "gridPos": {
-            "x": 0,
-            "y": 36,
-            "w": 12,
-            "h": 8
-          },
-          "targets": [
-            {
-              "refId": "A",
-              "datasource": {
-                "type": "influxdb",
-                "uid": "influxdb"
-              },
-              "rawQuery": true,
-              "query": "SELECT mean(\"vibration\") FROM /^(press|cnc|conveyor|pump)$/ WHERE $timeFilter GROUP BY time($__interval), \"deviceId\" fill(none)",
-              "resultFormat": "time_series",
-              "alias": "$tag_deviceId"
-            }
-          ],
-          "fieldConfig": {
-            "defaults": {
-              "unit": "suffix: mm/s",
-              "custom": {
-                "lineWidth": 2,
-                "fillOpacity": 8,
-                "showPoints": "never",
-                "spanNulls": true
-              }
-            },
-            "overrides": []
-          },
-          "options": {
-            "legend": {
-              "displayMode": "list",
-              "placement": "bottom",
-              "showLegend": true
-            },
-            "tooltip": {
-              "mode": "multi",
-              "sort": "desc"
-            }
-          }
-        },
-        {
-          "id": 15,
-          "type": "timeseries",
-          "title": "Machine temperature",
-          "datasource": {
-            "type": "influxdb",
-            "uid": "influxdb"
-          },
-          "gridPos": {
-            "x": 12,
-            "y": 36,
-            "w": 12,
-            "h": 8
-          },
-          "targets": [
-            {
-              "refId": "A",
-              "datasource": {
-                "type": "influxdb",
-                "uid": "influxdb"
-              },
-              "rawQuery": true,
-              "query": "SELECT mean(\"temperature\") FROM /^(press|cnc|conveyor|pump)$/ WHERE $timeFilter GROUP BY time($__interval), \"deviceId\" fill(none)",
-              "resultFormat": "time_series",
-              "alias": "$tag_deviceId"
-            }
-          ],
-          "fieldConfig": {
-            "defaults": {
-              "unit": "celsius",
-              "custom": {
-                "lineWidth": 2,
-                "fillOpacity": 8,
-                "showPoints": "never",
-                "spanNulls": true
-              }
-            },
-            "overrides": []
-          },
-          "options": {
-            "legend": {
-              "displayMode": "list",
-              "placement": "bottom",
-              "showLegend": true
-            },
-            "tooltip": {
-              "mode": "multi",
-              "sort": "desc"
-            }
-          }
-        }
-      ]
+      "description": "Activité de butinage et facteur de luminosité simulé (échelle 0 à 1)."
     }
   ],
   "templating": {
-    "list": []
+    "list": [
+      {
+        "name": "deviceId",
+        "label": "Ruche",
+        "type": "query",
+        "datasource": {
+          "type": "influxdb",
+          "uid": "influxdb"
+        },
+        "definition": "SHOW TAG VALUES FROM \"virtual_hive\" WITH KEY = \"deviceId\"",
+        "query": "SHOW TAG VALUES FROM \"virtual_hive\" WITH KEY = \"deviceId\"",
+        "refresh": 2,
+        "includeAll": true,
+        "allValue": ".*",
+        "multi": true,
+        "current": {
+          "selected": true,
+          "text": "All",
+          "value": "$__all"
+        },
+        "options": [],
+        "sort": 1
+      },
+      {
+        "name": "zone",
+        "label": "Zone",
+        "type": "query",
+        "datasource": {
+          "type": "influxdb",
+          "uid": "influxdb"
+        },
+        "definition": "SHOW TAG VALUES FROM \"virtual_hive\" WITH KEY = \"zone\"",
+        "query": "SHOW TAG VALUES FROM \"virtual_hive\" WITH KEY = \"zone\"",
+        "refresh": 2,
+        "includeAll": true,
+        "allValue": ".*",
+        "multi": true,
+        "current": {
+          "selected": true,
+          "text": "All",
+          "value": "$__all"
+        },
+        "options": [],
+        "sort": 1
+      }
+    ]
   },
   "annotations": {
     "list": []
