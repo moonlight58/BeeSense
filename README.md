@@ -17,12 +17,17 @@ A beekeeper with several hives has to open them to know what is happening, which
 | Mosquitto broker | running (Docker) |
 | ESP32 brood node (DHT11 stand-in): Wi-Fi, NTP, MQTT QoS 1, retained status, Last Will, command subscription | working |
 | Nano 33 IoT body node: IMU tilt and vibration over Wi-Fi MQTT, own presence topic and Last Will | working |
-| Scale (HX711), microphone (INMP441) | not started (parts not received) |
+| Microphone: KY-037 analog stand-in for the INMP441, FFT bench-tested (440 Hz tone locks at 442 Hz at 1-2 cm), not yet integrated in the node firmware | partly working |
+| Scale: HX711 and load cells in hand, not wired yet | not started |
 | BLE link Nano to ESP32 | not started (Wi-Fi version is the fallback) |
 | Node-RED rules, InfluxDB, Grafana | TODO |
 | Python simulators | TODO |
 | One-command `docker compose up` | TODO |
 | Dataset and data dictionary | TODO |
+
+## Hardware deviations from the proposal
+
+Some parts differ from the proposal because of what was available. The most important one: **the microphone is a KY-037 analog module, not the planned INMP441**, so the audio features are noisier and uncalibrated and are only used as relative values (against each hive's own baseline). Temperature and humidity come from a DHT11 instead of the DS18B20 and SHT31. The full list, the limits, the bench measurements and what is still untested are in [docs/hardware-notes.md](docs/hardware-notes.md).
 
 ## Architecture
 
@@ -79,10 +84,13 @@ The full specification is in [docs/contract.md](docs/contract.md). Summary:
 ```
 .
 ├── docs/
-│   └── contract.md            interface contract (topics, payloads, units)
+│   ├── contract.md            interface contract (topics, payloads, units)
+│   └── hardware-notes.md      deviations from the proposal and bench results
 ├── firmware/
 │   ├── brood_node/            ESP32 sketch (Arduino framework)
-│   └── body_node/             Arduino Nano 33 IoT sketch (IMU)
+│   ├── body_node/             Arduino Nano 33 IoT sketch (IMU)
+│   ├── mic_test/              bench test: raw KY-037 readings (min, max, mean, RMS)
+│   └── mic_fft_test/          bench test: FFT, dominant frequency, 400-500 Hz share
 ├── mosquitto/
 │   └── mosquitto.conf         broker configuration
 ├── scripts/
@@ -162,7 +170,7 @@ TODO, to be filled on the Raspberry Pi: `docker stats` per container, messages p
 
 ## Dataset
 
-TODO. See the data dictionary (`dataset/DATA_DICTIONARY.md`) once it exists. Real-sensor rows come from bench tests and simulated rows come from the simulators; the `source` column says which, and the labels on simulated events come from the simulator's own injection log.
+TODO. See the data dictionary (`dataset/DATA_DICTIONARY.md`) once it exists. Real-sensor rows come from bench tests (with a KY-037 microphone and a DHT11, see the hardware notes) and simulated rows come from the simulators; the `source` column says which, and the labels on simulated events come from the simulator's own injection log.
 
 ## Team and ownership
 

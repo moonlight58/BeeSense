@@ -1,6 +1,6 @@
 # BeeSense interface contract
 
-Version 0.3 (draft). This file is the single source of truth for what flows over MQTT. The edge firmware, the simulators and the Node-RED flows all follow it. If you need to change something, change this file in the same pull request.
+Version 0.4 (draft). This file is the single source of truth for what flows over MQTT. The edge firmware, the simulators and the Node-RED flows all follow it. If you need to change something, change this file in the same pull request.
 
 Legend: ✅ implemented and tested on the real board, 🟡 proposed, to be agreed by the whole group.
 
@@ -27,9 +27,9 @@ QoS 1, not retained. One measurement per topic, one message per reading.
 | `brood_temp` | `C` | DHT11 for now (±2 °C, stand-in), DS18B20 later | 30 s | ✅ |
 | `humidity` | `%` | DHT11 for now, SHT31 later | 30 s | ✅ |
 | `weight` | `kg` | HX711 + load cells | 60 s | 🟡 |
-| `sound_level` | `dB` | INMP441, computed on the board | 30 s | 🟡 |
-| `dominant_hz` | `Hz` | INMP441, FFT on the board | 30 s | 🟡 |
-| `band_400_500` | `au` | INMP441, energy in the 400-500 Hz band (definition to be written when the FFT code exists) | 30 s | 🟡 |
+| `sound_level` | `dBFS` | KY-037 analog microphone on the ESP32 ADC (stand-in for the INMP441), computed on the board | 30 s | 🟡 |
+| `dominant_hz` | `Hz` | same microphone, FFT on the board | 30 s | 🟡 |
+| `band_400_500` | `au` | same microphone, spectral power in the 400-500 Hz band | 30 s | 🟡 |
 | `tilt` | `deg` | Nano 33 IoT IMU | 10 s | ✅ |
 | `vibration` | `g` | Nano 33 IoT IMU | 30 s | ✅ |
 
@@ -51,6 +51,11 @@ Payload:
 |---|---|
 | `tilt` | Angle in degrees between the mean gravity vector over the last 10 s and the board's z axis. 0° means the board lies flat, face up. Averaging first removes most of the vibration from the angle. Range 0 to 180. Needs the board mounted flat on the hive when the hive is upright |
 | `vibration` | Standard deviation of the acceleration magnitude (accelerometer, about 104 Hz) over the last 30 s, in g. Near 0.001 to 0.003 g at rest, above 0.1 g while the board is handled |
+| `sound_level` | Loudness of the microphone signal in dB relative to the ADC full scale (dBFS, values at or below 0): `20·log10(rms_ac / 2048)`, where `rms_ac` is the AC RMS of the raw 12-bit readings over the window. **Uncalibrated**: it is not sound pressure level, and it only makes sense as a relative value for one microphone. Exact formula to be confirmed when the audio task is written |
+| `dominant_hz` | Frequency of the strongest FFT bin between 100 Hz and 3000 Hz (below 100 Hz is ignored because of DC leakage and 50/100 Hz mains hum). Resolution is about 5-8 Hz |
+| `band_400_500` | Spectral power in the 400-500 Hz bins of the same window, with the DC offset removed and a Hann window applied. Arbitrary units: only comparable with the same microphone, the same window length and the same normalization. Rule 1 compares it with the hive's own 7-day baseline, never with an absolute value |
+
+**Microphone note.** The proposal planned an INMP441 (digital I2S MEMS microphone). The device actually used is a KY-037 analog module read by the ESP32's ADC, because that is what was available. It is noisier and uncalibrated, so the audio sensors are only used through relative comparisons. See [hardware-notes.md](hardware-notes.md).
 
 Why tilt is published every 10 s: rule 5 (knocked over) needs tilt above 20° for 30 s. At 10 s that is three consecutive messages, so Node-RED can check a real duration. At 30 s it would fire on a single message and take up to 30 s to notice. Simulators must use the same rate and the same definitions.
 
@@ -119,3 +124,4 @@ The dataset needs to say whether a row came from real hardware or from a simulat
 | 0.1 | First draft from the working ESP32 + DHT11 node |
 | 0.2 | Presence moved from `hive/<hive_id>/status` to `hive/<hive_id>/<device>/status` so several devices per hive do not overwrite each other. ESP32 client id is now `<hive_id>-node` |
 | 0.3 | `tilt` published every 10 s (was 30 s) so rule 5 can check a 30 s duration. Definitions of `tilt` and `vibration` added. Both sensors tested on the real Nano 33 IoT (✅) |
+| 0.4 | Audio sensors documented as coming from a KY-037 analog microphone instead of the INMP441. `sound_level` unit changed from `dB` to `dBFS` (uncalibrated, relative). Definitions of `sound_level`, `dominant_hz` and `band_400_500` added |
