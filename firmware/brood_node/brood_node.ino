@@ -2,6 +2,11 @@
 #include <MQTT.h>
 #include <DHT.h>
 #include <time.h>
+#include <BLEDevice.h>
+#include <BLEScan.h>
+#include <BLEClient.h>
+#include <string.h>
+#include <stdio.h>
 #include "secrets.h"
 
 #define HIVE_ID      "hive01"
@@ -15,13 +20,125 @@ MQTTClient mqtt(512);
 const char* TOPIC_STATUS = "hive/" HIVE_ID "/node/status";
 const char* TOPIC_TEMP   = "hive/" HIVE_ID "/brood_temp/state";
 const char* TOPIC_HUM    = "hive/" HIVE_ID "/humidity/state";
+const char* TOPIC_BODY_STATUS = "hive/" HIVE_ID "/body/status";
+
+static BLEUUID BODY_SERVICE_UUID("8f6c1000-7e57-4f4a-9c52-6b0d7b4e0001");
+static BLEUUID TELEMETRY_UUID("8f6c1001-7e57-4f4a-9c52-6b0d7b4e0001");
+static BLEUUID CONTROL_UUID("8f6c1002-7e57-4f4a-9c52-6b0d7b4e0001");
+BLEClient* bodyClient = nullptr;
+BLERemoteCharacteristic* bodyTelemetry = nullptr;
+BLERemoteCharacteristic* bodyControl = nullptr;
+portMUX_TYPE bodyFrameMux = portMUX_INITIALIZER_UNLOCKED;
+char pendingBodyFrame[21] = {0};
+volatile bool hasPendingBodyFrame = false;
+bool bodyWasConnected = false;
+unsigned long lastBodyScan = 0;
+unsigned long lastClockSync = 0;
 
 unsigned long lastPublish = 0;
+
+void onBodyFrame(BLERemoteCharacteristic*, uint8_t* data, size_t length, bool) {
+  if (length == 0 || length >= sizeof(pendingBodyFrame)) return;
+  portENTER_CRITICAL(&bodyFrameMux);
+  memcpy(pendingBodyFrame, data, length);
+  pendingBodyFrame[length] = '\0';
+  hasPendingBodyFrame = true;
+  portEXIT_CRITICAL(&bodyFrameMux);
+}
+
+bool connectBodyBle() {
+  BLEScan* scan = BLEDevice::getScan();
+  scan->setActiveScan(true);
+  BLEScanResults found = scan->start(3, false);
+  for (int i = 0; i < found.getCount(); i++) {
+    BLEAdvertisedDevice device = found.getDevice(i);
+    if (!device.isAdvertisingService(BODY_SERVICE_UUID)) continue;
+
+    if (!bodyClient) bodyClient = BLEDevice::createClient();
+    if (!bodyClient->connect(&device)) continue;
+    BLERemoteService* service = bodyClient->getService(BODY_SERVICE_UUID);
+    if (!service) { bodyClient->disconnect(); continue; }
+    bodyTelemetry = service->getCharacteristic(TELEMETRY_UUID);
+    bodyControl = service->getCharacteristic(CONTROL_UUID);
+    if (!bodyTelemetry || !bodyControl || !bodyTelemetry->canNotify()) {
+      bodyClient->disconnect();
+      bodyTelemetry = nullptr;
+      bodyControl = nullptr;
+      continue;
+    }
+    bodyTelemetry->registerForNotify(onBodyFrame);
+    Serial.println("Nano body BLE connected");
+    return true;
+  }
+  scan->clearResults();
+  return false;
+}
+
+void setBodyPresence(bool online) {
+  mqtt.publish(TOPIC_BODY_STATUS, online ? "online" : "offline", true, 1);
+  Serial.printf("body/status %s\n", online ? "online" : "offline");
+  bodyWasConnected = online;
+}
+
+void syncBodyClock() {
+  if (!bodyControl || !bodyClient || !bodyClient->isConnected()) return;
+  time_t now = time(nullptr);
+  if (now < 1700000000) return;
+  char command[20];
+  snprintf(command, sizeof(command), "E:%lu", (unsigned long)now);
+  bodyControl->writeValue((uint8_t*)command, strlen(command), true);
+  lastClockSync = millis();
+}
+
+void publishBodyFrame() {
+  char frame[21];
+  bool pending;
+  portENTER_CRITICAL(&bodyFrameMux);
+  pending = hasPendingBodyFrame;
+  if (pending) {
+    strncpy(frame, pendingBodyFrame, sizeof(frame));
+    frame[sizeof(frame) - 1] = '\0';
+    hasPendingBodyFrame = false;
+  }
+  portEXIT_CRITICAL(&bodyFrameMux);
+  if (!pending) return;
+
+  char sensor;
+  unsigned long epoch;
+  float value;
+  if (sscanf(frame, "%c,%lu,%f", &sensor, &epoch, &value) != 3) return;
+  const char* topic;
+  const char* unit;
+  int decimals;
+  if (sensor == 'T') { topic = "hive/" HIVE_ID "/tilt/state"; unit = "deg"; decimals = 1; }
+  else if (sensor == 'V') { topic = "hive/" HIVE_ID "/vibration/state"; unit = "g"; decimals = 3; }
+  else return;
+
+  char tsField[32] = "null";
+  if (epoch >= 1700000000UL) {
+    time_t timestamp = (time_t)epoch;
+    struct tm utc;
+    gmtime_r(&timestamp, &utc);
+    char ts[25];
+    strftime(ts, sizeof(ts), "%Y-%m-%dT%H:%M:%SZ", &utc);
+    snprintf(tsField, sizeof(tsField), "\"%s\"", ts);
+  }
+  char payload[160];
+  snprintf(payload, sizeof(payload),
+      "{\"ts\":%s,\"value\":%.*f,\"unit\":\"%s\",\"source\":\"real_bench\"}",
+      tsField, decimals, value, unit);
+  mqtt.publish(topic, payload, false, 1);
+  Serial.printf("%s %s\n", topic, payload);
+}
 
 void onMessage(String &topic, String &payload) {
   if (topic == String("hive/" HIVE_ID "/cmd/test")) {
     Serial.print("test: ");
     Serial.println(payload);
+    if (bodyControl && bodyClient && bodyClient->isConnected() && payload.length() <= 18) {
+      String command = "C:" + payload;
+      bodyControl->writeValue((uint8_t*)command.c_str(), command.length(), true);
+    }
   }
 }
 
@@ -58,6 +175,7 @@ void connectMqtt() {
         Serial.println(" connected");
       mqtt.publish(TOPIC_STATUS, "online", true, 1);
       mqtt.subscribe("hive/" HIVE_ID "/cmd/#", 1);
+      if (bodyClient && bodyClient->isConnected()) setBodyPresence(true);
     } else {
       Serial.println(" failed, retry in 3 s");
       if (WiFi.status() != WL_CONNECTED) connectWifi();
@@ -96,11 +214,31 @@ void setup() {
   mqtt.setOptions(30, true, 5000);   // keepalive 30 s, clean session, 5 s timeout
   mqtt.onMessage(onMessage);
   connectMqtt();
+  BLEDevice::init("BeeSense-gateway");
+  BLEDevice::setMTU(64);
+  lastBodyScan = millis() - 5000;
 }
 
 void loop() {
   mqtt.loop();
   if (!mqtt.connected()) connectMqtt();
+
+  if (bodyClient && bodyClient->isConnected()) {
+    if (!bodyWasConnected) setBodyPresence(true);
+    if (millis() - lastClockSync >= 30000UL) syncBodyClock();
+    publishBodyFrame();
+  } else {
+    bodyTelemetry = nullptr;
+    bodyControl = nullptr;
+    if (bodyWasConnected) setBodyPresence(false);
+    if (millis() - lastBodyScan >= 5000UL) {
+      lastBodyScan = millis();
+      if (connectBodyBle()) {
+        setBodyPresence(true);
+        syncBodyClock();
+      }
+    }
+  }
 
   if (millis() - lastPublish >= PUBLISH_MS) {
     lastPublish = millis();
