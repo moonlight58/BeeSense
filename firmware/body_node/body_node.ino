@@ -32,11 +32,10 @@ unsigned long lastTilt = 0;
 unsigned long lastVib = 0;
 
 void onMessage(String &topic, String &payload) {
-  Serial.print("cmd: ");
-  Serial.print(topic);
-  Serial.print(" = ");
-  Serial.println(payload);
-  // TODO: handle hive/hive01/cmd/<action>
+  if (topic == String("hive/" HIVE_ID "/cmd/test")) {
+    Serial.print("test: ");
+    Serial.println(payload);
+  }
 }
 
 void connectWifi() {

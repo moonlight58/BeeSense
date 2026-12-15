@@ -19,8 +19,10 @@ const char* TOPIC_HUM    = "hive/" HIVE_ID "/humidity/state";
 unsigned long lastPublish = 0;
 
 void onMessage(String &topic, String &payload) {
-  Serial.printf("cmd: %s = %s\n", topic.c_str(), payload.c_str());
-  // TODO: handle hive/hive01/cmd/<action>
+  if (topic == String("hive/" HIVE_ID "/cmd/test")) {
+    Serial.print("test: ");
+    Serial.println(payload);
+  }
 }
 
 void connectWifi() {
