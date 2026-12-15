@@ -358,7 +358,7 @@
             "uid": "influxdb"
           },
           "rawQuery": true,
-          "query": "SELECT count(\"value\") FROM \"brood_temp\" WHERE $timeFilter AND \"source\" = 'real' GROUP BY time($__interval) fill(none)",
+          "query": "SELECT count(\"value\") FROM \"brood_temp\" WHERE $timeFilter AND (\"source\" = 'real' OR \"source\" = 'real_bench') GROUP BY time($__interval) fill(none)",
           "resultFormat": "time_series",
           "alias": "messages / interval"
         },
@@ -369,7 +369,7 @@
             "uid": "influxdb"
           },
           "rawQuery": true,
-          "query": "SELECT mean(\"value\") FROM \"weight\" WHERE $timeFilter AND \"source\" = 'real' GROUP BY time($__interval), \"hive_id\" fill(none)",
+          "query": "SELECT mean(\"value\") FROM \"weight\" WHERE $timeFilter AND (\"source\" = 'real' OR \"source\" = 'real_bench') GROUP BY time($__interval), \"hive_id\" fill(none)",
           "resultFormat": "time_series",
           "alias": "weight ($tag_hive_id)"
         }
@@ -459,7 +459,7 @@
             "uid": "influxdb"
           },
           "rawQuery": true,
-          "query": "SELECT mean(\"value\") FROM \"brood_temp\" WHERE $timeFilter AND \"source\" = 'real' GROUP BY time($__interval), \"hive_id\" fill(none)",
+          "query": "SELECT mean(\"value\") FROM \"brood_temp\" WHERE $timeFilter AND (\"source\" = 'real' OR \"source\" = 'real_bench') GROUP BY time($__interval), \"hive_id\" fill(none)",
           "resultFormat": "time_series",
           "alias": "$tag_hive_id"
         }
@@ -512,7 +512,7 @@
             "uid": "influxdb"
           },
           "rawQuery": true,
-          "query": "SELECT mean(\"value\") FROM \"humidity\" WHERE $timeFilter AND \"source\" = 'real' GROUP BY time($__interval), \"hive_id\" fill(none)",
+          "query": "SELECT mean(\"value\") FROM \"humidity\" WHERE $timeFilter AND (\"source\" = 'real' OR \"source\" = 'real_bench') GROUP BY time($__interval), \"hive_id\" fill(none)",
           "resultFormat": "time_series",
           "alias": "$tag_hive_id"
         }
@@ -564,7 +564,7 @@
             "uid": "influxdb"
           },
           "rawQuery": true,
-          "query": "SELECT mean(\"value\") FROM \"weight\" WHERE $timeFilter AND \"source\" = 'real' GROUP BY time($__interval), \"hive_id\" fill(none)",
+          "query": "SELECT mean(\"value\") FROM \"weight\" WHERE $timeFilter AND (\"source\" = 'real' OR \"source\" = 'real_bench') GROUP BY time($__interval), \"hive_id\" fill(none)",
           "resultFormat": "time_series",
           "alias": "$tag_hive_id"
         }
@@ -671,7 +671,7 @@
             "uid": "influxdb"
           },
           "rawQuery": true,
-          "query": "SELECT mean(\"value\") FROM \"foraging_activity\" WHERE $timeFilter AND \"source\" = 'real' GROUP BY time($__interval) fill(none)",
+          "query": "SELECT mean(\"value\") FROM \"foraging_activity\" WHERE $timeFilter AND (\"source\" = 'real' OR \"source\" = 'real_bench') GROUP BY time($__interval) fill(none)",
           "resultFormat": "time_series",
           "alias": "foraging activity"
         },
@@ -682,7 +682,7 @@
             "uid": "influxdb"
           },
           "rawQuery": true,
-          "query": "SELECT mean(\"value\") FROM \"daylight_factor\" WHERE $timeFilter AND \"source\" = 'real' GROUP BY time($__interval) fill(none)",
+          "query": "SELECT mean(\"value\") FROM \"daylight_factor\" WHERE $timeFilter AND (\"source\" = 'real' OR \"source\" = 'real_bench') GROUP BY time($__interval) fill(none)",
           "resultFormat": "time_series",
           "alias": "daylight factor"
         }

@@ -20,9 +20,9 @@ A beekeeper with several hives has to open them to know what is happening, which
 | Microphone: KY-037 analog stand-in for the INMP441, FFT bench-tested (440 Hz tone locks at 442 Hz at 1-2 cm), not yet integrated in the node firmware | partly working |
 | Scale: HX711 and load cells in hand, not wired yet | not started |
 | BLE link Nano to ESP32 | implemented in firmware; needs hardware validation (Wi-Fi fallback retained) |
-| Node-RED rules, InfluxDB, Grafana | TODO |
+| Node-RED, InfluxDB, Grafana | provisioned by Docker Compose |
 | Python simulator | publishes contract-shaped sensor readings under unique simulated hive IDs |
-| One-command `docker compose up` | TODO |
+| One-command development startup | `scripts/dev-up.sh` starts the Wi-Fi AP and full Docker Compose stack |
 | Dataset and data dictionary | TODO |
 
 ## Hardware deviations from the proposal
@@ -104,27 +104,19 @@ The simulator publishes the shared per-sensor `/state` format; see [docs/contrac
 
 ## How to run
 
-### Broker (current state)
+### Start everything
+
+Start the full local stack and the development Wi-Fi access point from the repository root with:
 
 ```bash
-docker run -d --name mosquitto -p 1883:1883 \
-  -v $PWD/mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf \
-  eclipse-mosquitto
+./scripts/dev-up.sh
 ```
 
-Watch everything a hive publishes:
+This starts Mosquitto, InfluxDB, Node-RED, Grafana, and one simulated hive. It also brings up the `IoTLab` access point and forwarding rules used by the hardware. If you have the old standalone Docker container named `mosquitto`, the script stops it so the Compose broker can use port 1883; it leaves that container intact. Flash both boards once; they can be powered before or after this command and connect automatically. The script cannot flash or power the boards.
 
-```bash
-mosquitto_sub -h 127.0.0.1 -t 'hive/#' -v
-```
+Open Node-RED at <http://localhost:1880> and Grafana at <http://localhost:3000> (login `admin` / `admin`). To inspect MQTT, run `docker compose exec mosquitto mosquitto_sub -t 'hive/#' -v` from the repository root. Stop the software stack with `docker compose down`; named data volumes are preserved.
 
-Send a command to a device:
-
-```bash
-mosquitto_pub -h 127.0.0.1 -t 'hive/hive01/cmd/test' -m 'hi' -q 1
-```
-
-> The full stack will start with `docker compose up -d --build` from a fresh clone, using `.env.example`. TODO once the compose file exists.
+Send a test command to the hardware with `docker compose exec mosquitto mosquitto_pub -t 'hive/hive01/cmd/test' -m 'hi' -q 1`.
 
 ### ESP32 firmware
 
