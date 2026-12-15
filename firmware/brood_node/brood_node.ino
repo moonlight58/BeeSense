@@ -2,9 +2,7 @@
 #include <MQTT.h>
 #include <DHT.h>
 #include <time.h>
-#include <BLEDevice.h>
-#include <BLEScan.h>
-#include <BLEClient.h>
+#include <BLE.h>
 #include <string.h>
 #include <stdio.h>
 #include "secrets.h"
@@ -22,12 +20,14 @@ const char* TOPIC_TEMP   = "hive/" HIVE_ID "/brood_temp/state";
 const char* TOPIC_HUM    = "hive/" HIVE_ID "/humidity/state";
 const char* TOPIC_BODY_STATUS = "hive/" HIVE_ID "/body/status";
 
-static BLEUUID BODY_SERVICE_UUID("8f6c1000-7e57-4f4a-9c52-6b0d7b4e0001");
-static BLEUUID TELEMETRY_UUID("8f6c1001-7e57-4f4a-9c52-6b0d7b4e0001");
-static BLEUUID CONTROL_UUID("8f6c1002-7e57-4f4a-9c52-6b0d7b4e0001");
-BLEClient* bodyClient = nullptr;
-BLERemoteCharacteristic* bodyTelemetry = nullptr;
-BLERemoteCharacteristic* bodyControl = nullptr;
+static const BLEUUID BODY_SERVICE_UUID("8f6c1000-7e57-4f4a-9c52-6b0d7b4e0001");
+static const BLEUUID TELEMETRY_UUID("8f6c1001-7e57-4f4a-9c52-6b0d7b4e0001");
+static const BLEUUID CONTROL_UUID("8f6c1002-7e57-4f4a-9c52-6b0d7b4e0001");
+
+BLEClient bodyClient;
+BLERemoteCharacteristic bodyTelemetry;
+BLERemoteCharacteristic bodyControl;
+
 portMUX_TYPE bodyFrameMux = portMUX_INITIALIZER_UNLOCKED;
 char pendingBodyFrame[21] = {0};
 volatile bool hasPendingBodyFrame = false;
@@ -37,8 +37,8 @@ unsigned long lastClockSync = 0;
 
 unsigned long lastPublish = 0;
 
-void onBodyFrame(BLERemoteCharacteristic*, uint8_t* data, size_t length, bool) {
-  if (length == 0 || length >= sizeof(pendingBodyFrame)) return;
+void queueBodyFrame(const uint8_t* data, size_t length) {
+  if (!data || length == 0 || length >= sizeof(pendingBodyFrame)) return;
   portENTER_CRITICAL(&bodyFrameMux);
   memcpy(pendingBodyFrame, data, length);
   pendingBodyFrame[length] = '\0';
@@ -47,30 +47,49 @@ void onBodyFrame(BLERemoteCharacteristic*, uint8_t* data, size_t length, bool) {
 }
 
 bool connectBodyBle() {
-  BLEScan* scan = BLEDevice::getScan();
-  scan->setActiveScan(true);
-  BLEScanResults found = scan->start(3, false);
-  for (int i = 0; i < found.getCount(); i++) {
-    BLEAdvertisedDevice device = found.getDevice(i);
+  BLEScan scan = BLE.getScan();
+  scan.setActiveScan(true);
+  BLEScan::Results found = scan.startBlocking(3000);
+
+  for (const auto& device : found) {
     if (!device.isAdvertisingService(BODY_SERVICE_UUID)) continue;
 
-    if (!bodyClient) bodyClient = BLEDevice::createClient();
-    if (!bodyClient->connect(&device)) continue;
-    BLERemoteService* service = bodyClient->getService(BODY_SERVICE_UUID);
-    if (!service) { bodyClient->disconnect(); continue; }
-    bodyTelemetry = service->getCharacteristic(TELEMETRY_UUID);
-    bodyControl = service->getCharacteristic(CONTROL_UUID);
-    if (!bodyTelemetry || !bodyControl || !bodyTelemetry->canNotify()) {
-      bodyClient->disconnect();
-      bodyTelemetry = nullptr;
-      bodyControl = nullptr;
+    BLEClient client = BLE.createClient();
+    if (!client) continue;
+    if (!client.connect(device)) continue;
+
+    BLERemoteService service = client.getService(BODY_SERVICE_UUID);
+    if (!service) {
+      client.disconnect();
       continue;
     }
-    bodyTelemetry->registerForNotify(onBodyFrame);
+
+    BLERemoteCharacteristic telemetry = service.getCharacteristic(TELEMETRY_UUID);
+    BLERemoteCharacteristic control = service.getCharacteristic(CONTROL_UUID);
+    if (!telemetry || !control || !telemetry.canNotify()) {
+      client.disconnect();
+      continue;
+    }
+
+    BTStatus subStatus = telemetry.subscribe(
+        BLESubscription::Notify,
+        [](BLERemoteCharacteristic, const uint8_t* data, size_t length, BLESubscription) {
+          queueBodyFrame(data, length);
+        });
+    if (!subStatus) {
+      client.disconnect();
+      continue;
+    }
+
+    bodyClient = client;
+    bodyTelemetry = telemetry;
+    bodyControl = control;
     Serial.println("Nano body BLE connected");
+    scan.clearResults();
     return true;
   }
-  scan->clearResults();
+
+  scan.clearResults();
   return false;
 }
 
@@ -81,12 +100,12 @@ void setBodyPresence(bool online) {
 }
 
 void syncBodyClock() {
-  if (!bodyControl || !bodyClient || !bodyClient->isConnected()) return;
+  if (!bodyControl || !bodyClient || !bodyClient.isConnected()) return;
   time_t now = time(nullptr);
   if (now < 1700000000) return;
   char command[20];
   snprintf(command, sizeof(command), "E:%lu", (unsigned long)now);
-  bodyControl->writeValue((uint8_t*)command, strlen(command), true);
+  bodyControl.writeValue((const uint8_t*)command, strlen(command), true);
   lastClockSync = millis();
 }
 
@@ -135,11 +154,18 @@ void onMessage(String &topic, String &payload) {
   if (topic == String("hive/" HIVE_ID "/cmd/test")) {
     Serial.print("test: ");
     Serial.println(payload);
-    if (bodyControl && bodyClient && bodyClient->isConnected() && payload.length() <= 18) {
+    if (bodyControl && bodyClient && bodyClient.isConnected() && payload.length() <= 18) {
       String command = "C:" + payload;
-      bodyControl->writeValue((uint8_t*)command.c_str(), command.length(), true);
+      bodyControl.writeValue((const uint8_t*)command.c_str(), command.length(), true);
     }
   }
+}
+
+void onWifiEvent(arduino_event_id_t event, arduino_event_info_t info) {
+  if (event == ARDUINO_EVENT_WIFI_STA_DISCONNECTED)
+    Serial.printf("\nWi-Fi disconnected, reason %d\n", info.wifi_sta_disconnected.reason);
+  else if (event == ARDUINO_EVENT_WIFI_STA_GOT_IP)
+    Serial.printf("\nGot IP: %s\n", WiFi.localIP().toString().c_str());
 }
 
 void connectWifi() {
@@ -175,7 +201,7 @@ void connectMqtt() {
         Serial.println(" connected");
       mqtt.publish(TOPIC_STATUS, "online", true, 1);
       mqtt.subscribe("hive/" HIVE_ID "/cmd/#", 1);
-      if (bodyClient && bodyClient->isConnected()) setBodyPresence(true);
+      if (bodyClient && bodyClient.isConnected()) setBodyPresence(true);
     } else {
       Serial.println(" failed, retry in 3 s");
       if (WiFi.status() != WL_CONNECTED) connectWifi();
@@ -198,13 +224,6 @@ void publishValue(const char* topic, float value, const char* unit) {
   Serial.printf("%s %s\n", topic, buf);
 }
 
-void onWifiEvent(arduino_event_id_t event, arduino_event_info_t info) {
-  if (event == ARDUINO_EVENT_WIFI_STA_DISCONNECTED)
-    Serial.printf("\nWi-Fi disconnected, reason %d\n", info.wifi_sta_disconnected.reason);
-  else if (event == ARDUINO_EVENT_WIFI_STA_GOT_IP)
-    Serial.printf("\nGot IP: %s\n", WiFi.localIP().toString().c_str());
-}
-
 void setup() {
   Serial.begin(115200);
   dht.begin();
@@ -214,8 +233,7 @@ void setup() {
   mqtt.setOptions(30, true, 5000);   // keepalive 30 s, clean session, 5 s timeout
   mqtt.onMessage(onMessage);
   connectMqtt();
-  BLEDevice::init("BeeSense-gateway");
-  BLEDevice::setMTU(64);
+  BLE.begin("BeeSense-gateway");
   lastBodyScan = millis() - 5000;
 }
 
@@ -223,13 +241,13 @@ void loop() {
   mqtt.loop();
   if (!mqtt.connected()) connectMqtt();
 
-  if (bodyClient && bodyClient->isConnected()) {
+  if (bodyClient && bodyClient.isConnected()) {
     if (!bodyWasConnected) setBodyPresence(true);
     if (millis() - lastClockSync >= 30000UL) syncBodyClock();
     publishBodyFrame();
   } else {
-    bodyTelemetry = nullptr;
-    bodyControl = nullptr;
+    bodyTelemetry = BLERemoteCharacteristic();
+    bodyControl = BLERemoteCharacteristic();
     if (bodyWasConnected) setBodyPresence(false);
     if (millis() - lastBodyScan >= 5000UL) {
       lastBodyScan = millis();
