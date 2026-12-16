@@ -50,9 +50,9 @@ if dfs:
     # Tri chronologique
     merged_df = merged_df.sort_values('time')
     
-    # 4. Export au format CSV avec le séparateur ',' demandé
+    # 4. Export au format CSV en remplaçant les valeurs manquantes par 'null'
     output_filename = 'hive_export.csv'
-    merged_df.to_csv(output_filename, index=False, sep=',')
+    merged_df.to_csv(output_filename, index=False, sep=',', na_rep='null')
     
     print(f"Export terminé avec succès ! Fichier généré : {output_filename}")
 else:
