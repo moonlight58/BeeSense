@@ -78,6 +78,22 @@
     "libs": [],
     "x": 400,
     "y": 100,
+    "wires": [["timefix"]]
+  },
+  {
+    "id": "timefix",
+    "type": "function",
+    "z": "tab_bee",
+    "name": "time -> fields.time (InfluxDB 1.x)",
+    "func": "// node-red-contrib-influxdb (InfluxDB 1.x) ignores msg.timestamp and reads fields.time instead.\n// Without this, every point would get the time of the write, not the time of the measurement.\nif (Array.isArray(msg.payload) && msg.timestamp !== undefined) {\n  const t = new Date(msg.timestamp);\n  if (!Number.isNaN(t.getTime())) msg.payload = [Object.assign({}, msg.payload[0], { time: t }), ...msg.payload.slice(1)];\n}\nreturn msg;",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 860,
+    "y": 700,
     "wires": [["out_influx"]]
   },
   {
@@ -94,7 +110,7 @@
     "retentionPolicyV18Flux": "",
     "org": "",
     "bucket": "",
-    "x": 1100,
+    "x": 1120,
     "y": 700,
     "wires": []
   },
@@ -139,7 +155,7 @@
     "libs": [],
     "x": 400,
     "y": 200,
-    "wires": [["out_influx"], ["alert"]]
+    "wires": [["timefix"], ["alert"]]
   },
   {
     "id": "touch",
@@ -155,19 +171,19 @@
     "libs": [],
     "x": 400,
     "y": 260,
-    "wires": [["out_influx"], ["alert"]]
+    "wires": [["timefix"], ["alert"]]
   },
   {
     "id": "tick_watch",
     "type": "inject",
     "z": "tab_bee",
-    "name": "every 30 s",
+    "name": "every 5 s",
     "props": [
       {
         "p": "payload"
       }
     ],
-    "repeat": "30",
+    "repeat": "5",
     "crontab": "",
     "once": true,
     "onceDelay": "5",
@@ -183,7 +199,7 @@
     "type": "function",
     "z": "tab_bee",
     "name": "silent sensors (5 min)",
-    "func": "// Rule 6 (part 2): every 30 s, look for sensors with no message for 5 min.\n// A sensor whose device is already known offline (Last Will) is skipped: the offline alert covers it.\nconst LIMIT_MS = 5 * 60 * 1000;\nconst FORGET_MS = 24 * 3600 * 1000;\nconst now = Date.now();\nconst seen = flow.get('lastSeen') || {};\nconst silent = flow.get('silent') || {};\nconst points = [], alerts = [];\nfor (const [key, last] of Object.entries(seen)) {\n  if (now - last > FORGET_MS) { delete seen[key]; delete silent[key]; continue; }\n  if (now - last <= LIMIT_MS || silent[key]) continue;\n  const [hive, sensor] = key.split('|');\n  const owners = (sensor === 'tilt' || sensor === 'vibration') ? ['body'] : ['node', 'sim'];\n  if (owners.some(d => flow.get(`presence_${hive}_${d}`, 'file') === 'offline')) continue;\n  silent[key] = last; // gap starts at the last message\n  points.push({ measurement: 'faults', timestamp: new Date(last),\n    payload: [{ active: 1 }, { hive_id: hive, sensor, kind: 'silent' }] });\n  alerts.push({ alert: { rule: 6, hive, text: `${hive}: sensor ${sensor} silent for more than 5 min` } });\n}\nflow.set('lastSeen', seen);\nflow.set('silent', silent);\nreturn [points, alerts];",
+    "func": "// Rule 6 (part 2): every 30 s, look for sensors with no message for 5 min.\n// A sensor whose device is already known offline (Last Will) is skipped: the offline alert covers it.\nconst K = Number(env.get('RULE_TIME_SCALE')) || 1; // test / demo mode: 60 = durations 60x shorter. Default 1.\nconst LIMIT_MS = 5 * 60 * 1000 / K;\nconst FORGET_MS = 24 * 3600 * 1000;\nconst now = Date.now();\nconst seen = flow.get('lastSeen') || {};\nconst silent = flow.get('silent') || {};\nconst points = [], alerts = [];\nfor (const [key, last] of Object.entries(seen)) {\n  if (now - last > FORGET_MS) { delete seen[key]; delete silent[key]; continue; }\n  if (now - last <= LIMIT_MS || silent[key]) continue;\n  const [hive, sensor] = key.split('|');\n  const owners = (sensor === 'tilt' || sensor === 'vibration') ? ['body'] : ['node', 'sim'];\n  if (owners.some(d => flow.get(`presence_${hive}_${d}`, 'file') === 'offline')) continue;\n  silent[key] = last; // gap starts at the last message\n  points.push({ measurement: 'faults', timestamp: new Date(last),\n    payload: [{ active: 1 }, { hive_id: hive, sensor, kind: 'silent' }] });\n  alerts.push({ alert: { rule: 6, hive, text: `${hive}: sensor ${sensor} silent for more than 5 min` } });\n}\nflow.set('lastSeen', seen);\nflow.set('silent', silent);\nreturn [points, alerts];",
     "outputs": 2,
     "timeout": 0,
     "noerr": 0,
@@ -192,7 +208,7 @@
     "libs": [],
     "x": 400,
     "y": 320,
-    "wires": [["out_influx"], ["alert"]]
+    "wires": [["timefix"], ["alert"]]
   },
   {
     "id": "c3",
@@ -209,7 +225,7 @@
     "type": "function",
     "z": "tab_bee",
     "name": "rule 4 overheating",
-    "func": "// Rule 4: overheating with hysteresis + relay command.\n// ON : brood_temp > 37 C continuously for 10 min AND outdoor > 30 C.\n// OFF: brood_temp < 35 C. Between 35 and 37 the relay keeps its state.\n// Outputs: 1 -> MQTT command, 2 -> InfluxDB (commands), 3 -> alert hub.\nconst parts = msg.topic.split('/');\nif (parts.length !== 4 || parts[2] !== 'brood_temp') return null;\nconst hive = parts[1];\nconst t = msg.payload && msg.payload.value;\nif (!Number.isFinite(t)) return null;\n\nconst HOT = 37, COOL = 35, OUT_MIN = 30;\nconst HOLD_MS = 10 * 60 * 1000;      // how long it must stay hot\nconst GAP_MS = 3 * 60 * 1000;        // a gap this long restarts the 10 min count\nconst OUT_MAX_AGE_MS = 30 * 60 * 1000;\n\nconst now = Date.now();\nconst key = `r4_${hive}`;\nconst s = flow.get(key, 'file') || { fan: 'off', hotSince: null, lastT: null };\nif (s.lastT && now - s.lastT > GAP_MS) s.hotSince = null;\ns.lastT = now;\nif (t > HOT) { if (s.hotSince === null) s.hotSince = now; } else { s.hotSince = null; }\n\nconst o = flow.get('outdoor') || {};\nconst outdoorOk = Number.isFinite(o.temperature) && (now - o.temperature_at) < OUT_MAX_AGE_MS;\n\nlet action = null;\nif (s.fan !== 'on' && s.hotSince !== null && (now - s.hotSince) >= HOLD_MS && outdoorOk && o.temperature > OUT_MIN) action = 'on';\nelse if (s.fan === 'on' && t < COOL) action = 'off';\nif (action) s.fan = action;\nflow.set(key, s, 'file');\nif (!action) return null;\n\nconst fields = { relay_on: action === 'on' ? 1 : 0, brood_temp: t };\nif (outdoorOk) fields.outdoor_temp = o.temperature;\nconst text = action === 'on'\n  ? `${hive}: brood at ${t} C for 10+ min and ${o.temperature} C outside, fan ON`\n  : `${hive}: brood back to ${t} C, fan OFF`;\nnode.status({ fill: action === 'on' ? 'red' : 'green', shape: 'dot', text: `${hive}: fan ${action}` });\nreturn [\n  { topic: `hive/${hive}/cmd/relay`, payload: { state: action }, qos: 1, retain: false },\n  { measurement: 'commands', timestamp: new Date(now), payload: [fields, { hive_id: hive, action: 'relay', rule: '4' }] },\n  { alert: { rule: 4, hive, text } },\n];",
+    "func": "// Rule 4: overheating with hysteresis + relay command.\n// ON : brood_temp > 37 C continuously for 10 min AND outdoor > 30 C.\n// OFF: brood_temp < 35 C. Between 35 and 37 the relay keeps its state.\n// Outputs: 1 -> MQTT command, 2 -> InfluxDB (commands), 3 -> alert hub.\nconst parts = msg.topic.split('/');\nif (parts.length !== 4 || parts[2] !== 'brood_temp') return null;\nconst hive = parts[1];\nconst t = msg.payload && msg.payload.value;\nif (!Number.isFinite(t)) return null;\n\nconst K = Number(env.get('RULE_TIME_SCALE')) || 1; // test / demo mode: 60 = durations 60x shorter. Default 1.\nconst HOT = 37, COOL = 35, OUT_MIN = 30;\nconst HOLD_MS = 10 * 60 * 1000 / K;  // how long it must stay hot\nconst GAP_MS = 3 * 60 * 1000 / K;    // a gap this long restarts the 10 min count\nconst OUT_MAX_AGE_MS = 30 * 60 * 1000;\n\nconst now = Date.now();\nconst key = `r4_${hive}`;\nconst s = flow.get(key, 'file') || { fan: 'off', hotSince: null, lastT: null };\nif (s.lastT && now - s.lastT > GAP_MS) s.hotSince = null;\ns.lastT = now;\nif (t > HOT) { if (s.hotSince === null) s.hotSince = now; } else { s.hotSince = null; }\n\nconst o = flow.get('outdoor') || {};\nconst outdoorOk = Number.isFinite(o.temperature) && (now - o.temperature_at) < OUT_MAX_AGE_MS;\n\nlet action = null;\nif (s.fan !== 'on' && s.hotSince !== null && (now - s.hotSince) >= HOLD_MS && outdoorOk && o.temperature > OUT_MIN) action = 'on';\nelse if (s.fan === 'on' && t < COOL) action = 'off';\nif (action) s.fan = action;\nflow.set(key, s, 'file');\nif (!action) return null;\n\nconst fields = { relay_on: action === 'on' ? 1 : 0, brood_temp: t };\nif (outdoorOk) fields.outdoor_temp = o.temperature;\nconst text = action === 'on'\n  ? `${hive}: brood at ${t} C for 10+ min and ${o.temperature} C outside, fan ON`\n  : `${hive}: brood back to ${t} C, fan OFF`;\nnode.status({ fill: action === 'on' ? 'red' : 'green', shape: 'dot', text: `${hive}: fan ${action}` });\nreturn [\n  { topic: `hive/${hive}/cmd/relay`, payload: { state: action }, qos: 1, retain: false },\n  { measurement: 'commands', timestamp: new Date(now), payload: [fields, { hive_id: hive, action: 'relay', rule: '4' }] },\n  { alert: { rule: 4, hive, text } },\n];",
     "outputs": 3,
     "timeout": 0,
     "noerr": 0,
@@ -218,7 +234,7 @@
     "libs": [],
     "x": 400,
     "y": 440,
-    "wires": [["out_cmd", "debug_cmd"], ["out_influx"], ["alert"]]
+    "wires": [["out_cmd", "debug_cmd"], ["timefix"], ["alert"]]
   },
   {
     "id": "out_cmd",
@@ -279,7 +295,7 @@
     "libs": [],
     "x": 400,
     "y": 1240,
-    "wires": [["out_influx"], ["http_tg"]]
+    "wires": [["timefix"], ["http_tg"]]
   },
   {
     "id": "http_tg",
@@ -450,7 +466,7 @@
     "libs": [],
     "x": 400,
     "y": 1440,
-    "wires": [["out_influx"]]
+    "wires": [["timefix"]]
   },
   {
     "id": "c6",
@@ -518,7 +534,7 @@
     ],
     "x": 400,
     "y": 1640,
-    "wires": [["out_influx"]]
+    "wires": [["timefix"]]
   },
   {
     "id": "catch_all",
@@ -563,7 +579,7 @@
     "type": "function",
     "z": "tab_bee",
     "name": "rule 5 knocked over",
-    "func": "// Rule 5: hive knocked over. tilt > 20 deg on 3 consecutive messages\n// (tilt is published every 10 s, each value averages the last 10 s, so 3 messages = about 30 s).\n// Marks the hive as \"recently tilted\": rule 2 (swarm) checks it, so a knocked-over hive is not reported as a swarm.\n// Outputs: 1 -> InfluxDB (knocked, for the dataset labels), 2 -> alert hub.\nconst parts = msg.topic.split('/');\nif (parts.length !== 4 || parts[2] !== 'tilt') return null;\nconst hive = parts[1];\nconst v = msg.payload && msg.payload.value;\nif (!Number.isFinite(v)) return null;\n\nconst TILT_MAX = 20, N_NEEDED = 3, GAP_MS = 25000, GRACE_MS = 15 * 60 * 1000;\nconst now = Date.now();\nconst key = `r5_${hive}`;\nconst s = flow.get(key, 'file') || { count: 0, lastT: null, knocked: false, knockedUntil: 0 };\nif (s.lastT && now - s.lastT > GAP_MS) s.count = 0;\ns.lastT = now;\n\nlet point = null, alert = null;\nif (v > TILT_MAX) {\n  flow.set(`lastHigh_${hive}`, now);\n  s.count += 1;\n  if (s.knocked) {\n    s.knockedUntil = now + GRACE_MS;\n  } else if (s.count >= N_NEEDED) {\n    s.knocked = true;\n    s.knockedUntil = now + GRACE_MS;\n    point = { measurement: 'knocked', timestamp: new Date(now), payload: [{ active: 1, tilt_deg: v }, { hive_id: hive }] };\n    alert = { alert: { rule: 5, hive, text: `${hive} knocked over: tilt ${v.toFixed(0)} deg for about 30 s` } };\n    node.status({ fill: 'red', shape: 'dot', text: `${hive} knocked` });\n  }\n} else {\n  s.count = 0;\n  if (s.knocked) {\n    s.knocked = false; // knockedUntil stays: rule 2 remains suppressed for 15 min while the weight settles\n    point = { measurement: 'knocked', timestamp: new Date(now), payload: [{ active: 0, tilt_deg: v }, { hive_id: hive }] };\n    alert = { alert: { rule: 5, hive, text: `${hive} is upright again (tilt ${v.toFixed(0)} deg)` } };\n    node.status({ fill: 'green', shape: 'dot', text: `${hive} upright` });\n  }\n}\nflow.set(key, s, 'file');\nreturn [point, alert];",
+    "func": "// Rule 5: hive knocked over. tilt > 20 deg on 3 consecutive messages\n// (tilt is published every 10 s, each value averages the last 10 s, so 3 messages = about 30 s).\n// Marks the hive as \"recently tilted\": rule 2 (swarm) checks it, so a knocked-over hive is not reported as a swarm.\n// Outputs: 1 -> InfluxDB (knocked, for the dataset labels), 2 -> alert hub.\nconst parts = msg.topic.split('/');\nif (parts.length !== 4 || parts[2] !== 'tilt') return null;\nconst hive = parts[1];\nconst v = msg.payload && msg.payload.value;\nif (!Number.isFinite(v)) return null;\n\nconst K = Number(env.get('RULE_TIME_SCALE')) || 1; // test / demo mode: 60 = durations 60x shorter. Default 1.\nconst TILT_MAX = 20, N_NEEDED = 3, GAP_MS = 25000 / K, GRACE_MS = 15 * 60 * 1000 / K;\nconst now = Date.now();\nconst key = `r5_${hive}`;\nconst s = flow.get(key, 'file') || { count: 0, lastT: null, knocked: false, knockedUntil: 0 };\nif (s.lastT && now - s.lastT > GAP_MS) s.count = 0;\ns.lastT = now;\n\nlet point = null, alert = null;\nif (v > TILT_MAX) {\n  flow.set(`lastHigh_${hive}`, now);\n  s.count += 1;\n  if (s.knocked) {\n    s.knockedUntil = now + GRACE_MS;\n  } else if (s.count >= N_NEEDED) {\n    s.knocked = true;\n    s.knockedUntil = now + GRACE_MS;\n    point = { measurement: 'knocked', timestamp: new Date(now), payload: [{ active: 1, tilt_deg: v }, { hive_id: hive }] };\n    alert = { alert: { rule: 5, hive, text: `${hive} knocked over: tilt ${v.toFixed(0)} deg for about 30 s` } };\n    node.status({ fill: 'red', shape: 'dot', text: `${hive} knocked` });\n  }\n} else {\n  s.count = 0;\n  if (s.knocked) {\n    s.knocked = false; // knockedUntil stays: rule 2 remains suppressed for 15 min while the weight settles\n    point = { measurement: 'knocked', timestamp: new Date(now), payload: [{ active: 0, tilt_deg: v }, { hive_id: hive }] };\n    alert = { alert: { rule: 5, hive, text: `${hive} is upright again (tilt ${v.toFixed(0)} deg)` } };\n    node.status({ fill: 'green', shape: 'dot', text: `${hive} upright` });\n  }\n}\nflow.set(key, s, 'file');\nreturn [point, alert];",
     "outputs": 2,
     "timeout": 0,
     "noerr": 0,
@@ -572,7 +588,7 @@
     "libs": [],
     "x": 400,
     "y": 580,
-    "wires": [["out_influx"], ["alert"]]
+    "wires": [["timefix"], ["alert"]]
   },
   {
     "id": "c9",
@@ -589,7 +605,7 @@
     "type": "function",
     "z": "tab_bee",
     "name": "rule 2 detect",
-    "func": "// Rule 2 (part 1): swarm detection. Weight drop of 1 kg or more within 15 min, between 10:00 and 16:00 UTC.\n// This node only notes a candidate. Part 2 confirms it 2 min later (spike filter + tilt check).\nconst parts = msg.topic.split('/');\nif (parts.length !== 4 || parts[2] !== 'weight') return null;\nconst hive = parts[1];\nconst v = msg.payload && msg.payload.value;\nif (!Number.isFinite(v)) return null;\n\nconst DROP_KG = 1.0, WINDOW_MS = 15 * 60 * 1000, H_START = 10, H_END = 16;\nconst now = Date.now();\nconst buf = flow.get(`r2w_${hive}`) || [];\nbuf.push([now, v]);\nwhile (buf.length && now - buf[0][0] > WINDOW_MS) buf.shift();\nflow.set(`r2w_${hive}`, buf);\nflow.set(`r2last_${hive}`, v);\n\nconst pend = flow.get('r2_pending') || {};\nif (pend[hive]) return null;\nconst s = flow.get(`r2_${hive}`, 'file') || { coolUntil: 0 };\nif (now < s.coolUntil) return null;\nconst h = new Date(now).getUTCHours();\nif (h < H_START || h >= H_END) return null;\n\nlet ref = -Infinity;\nfor (const b of buf) if (b[1] > ref) ref = b[1];\nif (ref - v >= DROP_KG) {\n  pend[hive] = { at: now, ref };\n  flow.set('r2_pending', pend);\n  node.status({ fill: 'yellow', shape: 'ring', text: `${hive}: drop of ${(ref - v).toFixed(1)} kg, confirming` });\n}\nreturn null;",
+    "func": "// Rule 2 (part 1): swarm detection. Weight drop of 1 kg or more within 15 min, between 10:00 and 16:00 UTC.\n// This node only notes a candidate. Part 2 confirms it 2 min later (spike filter + tilt check).\nconst parts = msg.topic.split('/');\nif (parts.length !== 4 || parts[2] !== 'weight') return null;\nconst hive = parts[1];\nconst v = msg.payload && msg.payload.value;\nif (!Number.isFinite(v)) return null;\n\nconst K = Number(env.get('RULE_TIME_SCALE')) || 1; // test / demo mode: 60 = durations 60x shorter. Default 1.\nconst DROP_KG = 1.0, WINDOW_MS = 15 * 60 * 1000 / K, H_START = 10, H_END = 16;\nconst now = Date.now();\nconst buf = flow.get(`r2w_${hive}`) || [];\nbuf.push([now, v]);\nwhile (buf.length && now - buf[0][0] > WINDOW_MS) buf.shift();\nflow.set(`r2w_${hive}`, buf);\nflow.set(`r2last_${hive}`, v);\n\nconst pend = flow.get('r2_pending') || {};\nif (pend[hive]) return null;\nconst s = flow.get(`r2_${hive}`, 'file') || { coolUntil: 0 };\nif (now < s.coolUntil) return null;\nconst h = new Date(now).getUTCHours();\nif (K === 1 && (h < H_START || h >= H_END)) return null; // the hour window is skipped in test mode\n\nlet ref = -Infinity;\nfor (const b of buf) if (b[1] > ref) ref = b[1];\nif (ref - v >= DROP_KG) {\n  pend[hive] = { at: now, ref };\n  flow.set('r2_pending', pend);\n  node.status({ fill: 'yellow', shape: 'ring', text: `${hive}: drop of ${(ref - v).toFixed(1)} kg, confirming` });\n}\nreturn null;",
     "outputs": 1,
     "timeout": 0,
     "noerr": 0,
@@ -604,13 +620,13 @@
     "id": "tick_r2",
     "type": "inject",
     "z": "tab_bee",
-    "name": "every 10 s",
+    "name": "every 2 s",
     "props": [
       {
         "p": "payload"
       }
     ],
-    "repeat": "10",
+    "repeat": "2",
     "crontab": "",
     "once": true,
     "onceDelay": "10",
@@ -626,7 +642,7 @@
     "type": "function",
     "z": "tab_bee",
     "name": "rule 2 confirm (2 min)",
-    "func": "// Rule 2 (part 2): every 10 s, confirm candidates older than 2 min.\n// Not confirmed if the weight came back (sensor spike) or if the hive was tilted (rule 5: knocked over).\n// Once confirmed: one alert, then 2 h of silence for this hive.\n// Outputs: 1 -> InfluxDB (swarm_events), 2 -> alert hub.\nconst CONFIRM_MS = 2 * 60 * 1000, DROP_KG = 1.0, COOL_MS = 2 * 3600 * 1000;\nconst now = Date.now();\nconst pend = flow.get('r2_pending') || {};\nconst points = [], alerts = [];\nfor (const hive of Object.keys(pend)) {\n  const p = pend[hive];\n  if (now - p.at < CONFIRM_MS) continue;\n  delete pend[hive];\n  const last = flow.get(`r2last_${hive}`);\n  const lastHigh = flow.get(`lastHigh_${hive}`) || 0;\n  const r5 = flow.get(`r5_${hive}`, 'file') || {};\n  const tilted = lastHigh > p.at - 2 * 60 * 1000 || (r5.knockedUntil || 0) > now;\n  if (tilted) { node.log(`${hive}: weight drop ignored, hive was tilted (rule 5)`); continue; }\n  const drop = p.ref - last;\n  if (!(drop >= DROP_KG)) { node.log(`${hive}: weight drop was a spike, ignored`); continue; }\n  const s = flow.get(`r2_${hive}`, 'file') || {};\n  s.coolUntil = now + COOL_MS;\n  flow.set(`r2_${hive}`, s, 'file');\n  points.push({ measurement: 'swarm_events', timestamp: new Date(p.at), payload: [{ event: 1, drop_kg: Math.round(drop * 100) / 100 }, { hive_id: hive }] });\n  alerts.push({ alert: { rule: 2, hive, text: `${hive} swarmed: weight dropped by ${drop.toFixed(1)} kg in less than 15 min` } });\n}\nflow.set('r2_pending', pend);\nreturn [points, alerts];",
+    "func": "// Rule 2 (part 2): every 10 s, confirm candidates older than 2 min.\n// Not confirmed if the weight came back (sensor spike) or if the hive was tilted (rule 5: knocked over).\n// Once confirmed: one alert, then 2 h of silence for this hive.\n// Outputs: 1 -> InfluxDB (swarm_events), 2 -> alert hub.\nconst K = Number(env.get('RULE_TIME_SCALE')) || 1; // test / demo mode: 60 = durations 60x shorter. Default 1.\nconst CONFIRM_MS = 2 * 60 * 1000 / K, DROP_KG = 1.0, COOL_MS = 2 * 3600 * 1000 / K;\nconst now = Date.now();\nconst pend = flow.get('r2_pending') || {};\nconst points = [], alerts = [];\nfor (const hive of Object.keys(pend)) {\n  const p = pend[hive];\n  if (now - p.at < CONFIRM_MS) continue;\n  delete pend[hive];\n  const last = flow.get(`r2last_${hive}`);\n  const lastHigh = flow.get(`lastHigh_${hive}`) || 0;\n  const r5 = flow.get(`r5_${hive}`, 'file') || {};\n  const tilted = lastHigh > p.at - 2 * 60 * 1000 / K || (r5.knockedUntil || 0) > now;\n  if (tilted) { node.log(`${hive}: weight drop ignored, hive was tilted (rule 5)`); continue; }\n  const drop = p.ref - last;\n  if (!(drop >= DROP_KG)) { node.log(`${hive}: weight drop was a spike, ignored`); continue; }\n  const s = flow.get(`r2_${hive}`, 'file') || {};\n  s.coolUntil = now + COOL_MS;\n  flow.set(`r2_${hive}`, s, 'file');\n  points.push({ measurement: 'swarm_events', timestamp: new Date(p.at), payload: [{ event: 1, drop_kg: Math.round(drop * 100) / 100 }, { hive_id: hive }] });\n  alerts.push({ alert: { rule: 2, hive, text: `${hive} swarmed: weight dropped by ${drop.toFixed(1)} kg in less than 15 min` } });\n}\nflow.set('r2_pending', pend);\nreturn [points, alerts];",
     "outputs": 2,
     "timeout": 0,
     "noerr": 0,
@@ -635,7 +651,7 @@
     "libs": [],
     "x": 400,
     "y": 760,
-    "wires": [["out_influx"], ["alert"]]
+    "wires": [["timefix"], ["alert"]]
   },
   {
     "id": "c10",
@@ -652,7 +668,7 @@
     "type": "function",
     "z": "tab_bee",
     "name": "rule 1 pre-swarm",
-    "func": "// Rule 1: pre-swarm warning.\n// Condition: 400-500 Hz energy above 2x the hive's own 7-day baseline for 2 h in a row (measured on a\n// 10-minute rolling mean, because the microphone is noisy) AND the weight is on a plateau over the same 2 h\n// AND the date is in the swarming season. Then: one alert + command set_interval 10 s, and 6 h of silence.\n// Not active until the baseline holds at least 2000 samples (about 17 h at one message per 30 s).\n// Season: env SWARM_SEASON_MONTHS (UTC months, e.g. \"4,5,6,7\"). Empty = all year (bench and simulators).\n// Outputs: 1 -> MQTT command, 2 -> InfluxDB (pre_swarm), 3 -> alert hub.\nconst parts = msg.topic.split('/');\nif (parts.length !== 4) return null;\nconst hive = parts[1], sensor = parts[2];\nif (sensor !== 'band_400_500' && sensor !== 'weight') return null;\nconst v = msg.payload && msg.payload.value;\nif (!Number.isFinite(v)) return null;\n\nconst RATIO = 2, HOLD_MS = 2 * 3600 * 1000, SMOOTH_MS = 10 * 60 * 1000, GAP_MS = 10 * 60 * 1000;\nconst PLATEAU_KG = 0.3, MIN_SAMPLES = 2000, COOL_MS = 6 * 3600 * 1000;\nconst now = Date.now();\n\nif (sensor === 'weight') {\n  const wb = flow.get(`r1w_${hive}`) || [];\n  wb.push([now, v]);\n  while (wb.length && now - wb[0][0] > HOLD_MS) wb.shift();\n  flow.set(`r1w_${hive}`, wb);\n  return null;\n}\n\nconst bb = flow.get(`r1b_${hive}`) || [];\nbb.push([now, v]);\nwhile (bb.length && now - bb[0][0] > SMOOTH_MS) bb.shift();\nflow.set(`r1b_${hive}`, bb);\n\nconst base = flow.get(`baseline_${hive}`);\nif (!base || base.n < MIN_SAMPLES || !(base.mean > 0)) return null;\nconst months = (env.get('SWARM_SEASON_MONTHS') || '').split(',').map(x => parseInt(x, 10)).filter(Number.isFinite);\nif (months.length && !months.includes(new Date(now).getUTCMonth() + 1)) return null;\nif (bb.length < 5) return null;\n\nlet sum = 0;\nfor (const b of bb) sum += b[1];\nconst mean10 = sum / bb.length;\nconst ratio = mean10 / base.mean;\n\nconst s = flow.get(`r1_${hive}`, 'file') || { highSince: null, lastT: null, firedAt: 0 };\nif (s.lastT && now - s.lastT > GAP_MS) s.highSince = null;\ns.lastT = now;\nif (ratio > RATIO) { if (s.highSince === null) s.highSince = now; } else { s.highSince = null; }\n\nlet fire = null;\nif (s.highSince !== null && now - s.highSince >= HOLD_MS && now - s.firedAt > COOL_MS) {\n  const wb = flow.get(`r1w_${hive}`) || [];\n  if (wb.length && wb[0][0] <= now - 0.9 * HOLD_MS) {\n    let lo = Infinity, hi = -Infinity;\n    for (const w of wb) { if (w[1] < lo) lo = w[1]; if (w[1] > hi) hi = w[1]; }\n    if (hi - lo <= PLATEAU_KG) { fire = { range: hi - lo }; s.firedAt = now; }\n  }\n}\nflow.set(`r1_${hive}`, s, 'file');\nif (!fire) return null;\n\nnode.status({ fill: 'red', shape: 'dot', text: `${hive}: pre-swarm (${ratio.toFixed(1)}x)` });\nreturn [\n  { topic: `hive/${hive}/cmd/set_interval`, payload: { seconds: 10 }, qos: 1, retain: false },\n  { measurement: 'pre_swarm', timestamp: new Date(now),\n    payload: [{ ratio: Math.round(ratio * 100) / 100, band_mean_10min: mean10, baseline: base.mean, weight_range_kg: Math.round(fire.range * 100) / 100 }, { hive_id: hive }] },\n  { alert: { rule: 1, hive, text: `${hive}: pre-swarm warning. 400-500 Hz energy at ${ratio.toFixed(1)}x its 7-day baseline for 2 h, weight on a plateau (${fire.range.toFixed(2)} kg). Sampling set to 10 s` } },\n];",
+    "func": "// Rule 1: pre-swarm warning.\n// Condition: 400-500 Hz energy above 2x the hive's own 7-day baseline for 2 h in a row (measured on a\n// 10-minute rolling mean, because the microphone is noisy) AND the weight is on a plateau over the same 2 h\n// AND the date is in the swarming season. Then: one alert + command set_interval 10 s, and 6 h of silence.\n// Not active until the baseline holds at least 2000 samples (about 17 h at one message per 30 s).\n// Season: env SWARM_SEASON_MONTHS (UTC months, e.g. \"4,5,6,7\"). Empty = all year (bench and simulators).\n// Outputs: 1 -> MQTT command, 2 -> InfluxDB (pre_swarm), 3 -> alert hub.\nconst parts = msg.topic.split('/');\nif (parts.length !== 4) return null;\nconst hive = parts[1], sensor = parts[2];\nif (sensor !== 'band_400_500' && sensor !== 'weight') return null;\nconst v = msg.payload && msg.payload.value;\nif (!Number.isFinite(v)) return null;\n\nconst K = Number(env.get('RULE_TIME_SCALE')) || 1; // test / demo mode: 60 = durations 60x shorter. Default 1.\nconst RATIO = 2, HOLD_MS = 2 * 3600 * 1000 / K, SMOOTH_MS = 10 * 60 * 1000 / K, GAP_MS = 10 * 60 * 1000 / K;\nconst PLATEAU_KG = 0.3, MIN_SAMPLES = 2000, COOL_MS = 6 * 3600 * 1000 / K;\nconst now = Date.now();\n\nif (sensor === 'weight') {\n  const wb = flow.get(`r1w_${hive}`) || [];\n  wb.push([now, v]);\n  while (wb.length && now - wb[0][0] > HOLD_MS) wb.shift();\n  flow.set(`r1w_${hive}`, wb);\n  return null;\n}\n\nconst bb = flow.get(`r1b_${hive}`) || [];\nbb.push([now, v]);\nwhile (bb.length && now - bb[0][0] > SMOOTH_MS) bb.shift();\nflow.set(`r1b_${hive}`, bb);\n\nconst base = flow.get(`baseline_${hive}`);\nif (!base || base.n < MIN_SAMPLES || !(base.mean > 0)) return null;\nconst months = (env.get('SWARM_SEASON_MONTHS') || '').split(',').map(x => parseInt(x, 10)).filter(Number.isFinite);\nif (K === 1 && months.length && !months.includes(new Date(now).getUTCMonth() + 1)) return null;\nif (bb.length < 5) return null;\n\nlet sum = 0;\nfor (const b of bb) sum += b[1];\nconst mean10 = sum / bb.length;\nconst ratio = mean10 / base.mean;\n\nconst s = flow.get(`r1_${hive}`, 'file') || { highSince: null, lastT: null, firedAt: 0 };\nif (s.lastT && now - s.lastT > GAP_MS) s.highSince = null;\ns.lastT = now;\nif (ratio > RATIO) { if (s.highSince === null) s.highSince = now; } else { s.highSince = null; }\n\nlet fire = null;\nif (s.highSince !== null && now - s.highSince >= HOLD_MS && now - s.firedAt > COOL_MS) {\n  const wb = flow.get(`r1w_${hive}`) || [];\n  if (wb.length && wb[0][0] <= now - 0.9 * HOLD_MS) {\n    let lo = Infinity, hi = -Infinity;\n    for (const w of wb) { if (w[1] < lo) lo = w[1]; if (w[1] > hi) hi = w[1]; }\n    if (hi - lo <= PLATEAU_KG) { fire = { range: hi - lo }; s.firedAt = now; }\n  }\n}\nflow.set(`r1_${hive}`, s, 'file');\nif (!fire) return null;\n\nnode.status({ fill: 'red', shape: 'dot', text: `${hive}: pre-swarm (${ratio.toFixed(1)}x)` });\nreturn [\n  { topic: `hive/${hive}/cmd/set_interval`, payload: { seconds: 10 }, qos: 1, retain: false },\n  { measurement: 'pre_swarm', timestamp: new Date(now),\n    payload: [{ ratio: Math.round(ratio * 100) / 100, band_mean_10min: mean10, baseline: base.mean, weight_range_kg: Math.round(fire.range * 100) / 100 }, { hive_id: hive }] },\n  { alert: { rule: 1, hive, text: `${hive}: pre-swarm warning. 400-500 Hz energy at ${ratio.toFixed(1)}x its 7-day baseline for 2 h, weight on a plateau (${fire.range.toFixed(2)} kg). Sampling set to 10 s` } },\n];",
     "outputs": 3,
     "timeout": 0,
     "noerr": 0,
@@ -661,19 +677,19 @@
     "libs": [],
     "x": 400,
     "y": 880,
-    "wires": [["out_cmd", "debug_cmd"], ["out_influx"], ["alert"]]
+    "wires": [["out_cmd", "debug_cmd"], ["timefix"], ["alert"]]
   },
   {
     "id": "tick_r1",
     "type": "inject",
     "z": "tab_bee",
-    "name": "every 15 min",
+    "name": "every minute",
     "props": [
       {
         "p": "payload"
       }
     ],
-    "repeat": "900",
+    "repeat": "60",
     "crontab": "",
     "once": true,
     "onceDelay": "30",
@@ -689,7 +705,7 @@
     "type": "function",
     "z": "tab_bee",
     "name": "baseline queries",
-    "func": "// Rule 1 (baseline): every 15 min, ask InfluxDB for each hive's own 7-day mean of band_400_500\n// (the last 2 h are left out, so an ongoing rise does not raise its own baseline).\nconst seen = flow.get('lastSeen') || {};\nconst now = Date.now();\nconst hives = Object.keys(seen)\n  .filter(k => k.endsWith('|band_400_500') && now - seen[k] < 86400000)\n  .map(k => k.split('|')[0]);\nconst q = h => `SELECT mean(\"value\") AS m, count(\"value\") AS n FROM \"band_400_500\" WHERE \"hive_id\" = '${h.replace(/'/g, \"\\\\'\")}' AND time >= now() - 7d AND time < now() - 2h`;\nreturn [hives.map(h => ({ hive: h, query: q(h) }))];",
+    "func": "// Rule 1 (baseline): every minute, ask InfluxDB (only for hives whose baseline is missing or older than 15 min) for each hive's own 7-day mean of band_400_500\n// (the last 2 h are left out, so an ongoing rise does not raise its own baseline).\nconst REFRESH_MS = 15 * 60 * 1000;\nconst seen = flow.get('lastSeen') || {};\nconst now = Date.now();\nconst hives = Object.keys(seen)\n  .filter(k => k.endsWith('|band_400_500') && now - seen[k] < 86400000)\n  .map(k => k.split('|')[0])\n  .filter(h => { const b = flow.get(`baseline_${h}`); return !b || now - b.at > REFRESH_MS; });\nif (!hives.length) return null;\nconst q = h => `SELECT mean(\"value\") AS m, count(\"value\") AS n FROM \"band_400_500\" WHERE \"hive_id\" = '${h.replace(/'/g, \"\\\\'\")}' AND time >= now() - 7d AND time < now() - 2h`;\nreturn [hives.map(h => ({ hive: h, query: q(h) }))];",
     "outputs": 1,
     "timeout": 0,
     "noerr": 0,
@@ -828,7 +844,68 @@
     "libs": [],
     "x": 820,
     "y": 1080,
-    "wires": [["out_influx"], ["alert"]]
+    "wires": [["timefix"], ["alert"]]
+  },
+  {
+    "id": "c12",
+    "type": "comment",
+    "z": "tab_bee",
+    "name": "8 · admin / test hooks: beesense/admin/run_rule3, beesense/admin/ping",
+    "info": "",
+    "x": 300,
+    "y": 1840,
+    "wires": []
+  },
+  {
+    "id": "in_admin",
+    "type": "mqtt in",
+    "z": "tab_bee",
+    "name": "beesense/admin/+",
+    "topic": "beesense/admin/+",
+    "qos": "0",
+    "datatype": "utf8",
+    "broker": "broker",
+    "nl": false,
+    "rap": true,
+    "rh": 0,
+    "inputs": 0,
+    "x": 150,
+    "y": 1900,
+    "wires": [["admin"]]
+  },
+  {
+    "id": "admin",
+    "type": "function",
+    "z": "tab_bee",
+    "name": "admin hooks",
+    "func": "// Admin / test hooks over MQTT (not part of the telemetry contract).\n//   beesense/admin/run_rule3 : run the honey-flow evaluation now (skips the once-a-day gate)\n//   beesense/admin/ping      : answer on beesense/admin/pong with the time scale in use (test mode = 60)\n// Outputs: 1 -> rule 3 gate, 2 -> MQTT reply.\nconst action = msg.topic.split('/')[2];\nconst K = Number(env.get('RULE_TIME_SCALE')) || 1;\nif (action === 'run_rule3') return [{ force: true }, null];\nif (action === 'ping') return [null, { topic: 'beesense/admin/pong', payload: { time_scale: K }, qos: 0, retain: false }];\nreturn null;",
+    "outputs": 2,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 400,
+    "y": 1900,
+    "wires": [["r3g"], ["out_admin"]]
+  },
+  {
+    "id": "out_admin",
+    "type": "mqtt out",
+    "z": "tab_bee",
+    "name": "beesense/admin/pong",
+    "topic": "",
+    "qos": "0",
+    "retain": "false",
+    "respTopic": "",
+    "contentType": "",
+    "userProps": "",
+    "correl": "",
+    "expiry": "",
+    "broker": "broker",
+    "x": 640,
+    "y": 1900,
+    "wires": []
   },
   {
     "id": "c7",
