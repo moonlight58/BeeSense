@@ -23,6 +23,7 @@ A beekeeper with several hives has to open them to know what is happening, which
 | Node-RED, InfluxDB, Grafana | provisioned by Docker Compose |
 | Python simulator | publishes contract-shaped sensor readings under unique simulated hive IDs |
 | One-command development startup | `scripts/dev-up.sh` starts the Wi-Fi AP and full Docker Compose stack |
+| Raspberry Pi backend deployment | `scripts/pi-up.sh` starts the Compose stack on 64-bit Raspberry Pi OS |
 | Dataset and data dictionary | TODO |
 
 ## Hardware deviations from the proposal
@@ -96,7 +97,8 @@ The full specification is in [docs/contract.md](docs/contract.md). Summary:
 ├── mosquitto/
 │   └── mosquitto.conf         broker configuration
 ├── scripts/
-│   └── dev-up.sh              brings up the dev network (Docker, broker, AP, forwarding)
+│   ├── dev-up.sh              laptop dev network (Docker, broker, AP, forwarding)
+│   └── pi-up.sh               Raspberry Pi backend stack
 └── README.md
 ```
 
@@ -117,6 +119,16 @@ This starts Mosquitto, InfluxDB, Node-RED, Grafana, and one simulated hive. It a
 Open Node-RED at <http://localhost:1880> and Grafana at <http://localhost:3000> (login `admin` / `admin`). To inspect MQTT, run `docker compose exec mosquitto mosquitto_sub -t 'hive/#' -v` from the repository root. Stop the software stack with `docker compose down`; named data volumes are preserved.
 
 Send a test command to the hardware with `docker compose exec mosquitto mosquitto_pub -t 'hive/hive01/cmd/test' -m 'hi' -q 1`.
+
+### Raspberry Pi deployment
+
+The Raspberry Pi hosts Mosquitto, Node-RED, InfluxDB, and Grafana. Use 64-bit Raspberry Pi OS with Docker Engine and the Docker Compose plugin installed. Connect the Pi and ESP32 to the same reachable network and give the Pi a stable LAN address, such as a DHCP reservation. On the Pi, clone this repository and run:
+
+```bash
+./scripts/pi-up.sh
+```
+
+The script starts the backend and simulator without changing the Pi's Wi-Fi or firewall. Open Grafana at `http://<pi-ip>:3000` and Node-RED at `http://<pi-ip>:1880`. Set `MQTT_HOST` in the ESP32's `firmware/brood_node/secrets.h` to the Pi's stable LAN IP before flashing the gateway sketch. When using the laptop `IoTLab` development AP instead, use `10.42.0.1`. The Nano BLE-primary sketch connects to the ESP32 and needs no MQTT broker address. Stop the Pi stack with `sudo docker compose down` from the repository directory. When the Pi is the deployment broker, use the Pi's Grafana and stop the laptop stack to avoid looking at a separate database.
 
 ### ESP32 firmware
 
@@ -159,7 +171,7 @@ The ESP32 could not join the Freebox, so development uses a Wi-Fi access point c
   sudo iptables -I DOCKER-USER -o wlan0 -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT
   ```
 - **One radio:** `wlan0` is either an AP or a client. Joining another Wi-Fi takes the AP down.
-- **After a reboot:** run `scripts/dev-up.sh`. It starts Docker, the broker and the AP and re-applies the forwarding rules, which do not survive a reboot.
+- **After a reboot:** for laptop development, run `scripts/dev-up.sh`; it starts Docker, the broker and the AP and re-applies the forwarding rules. On the Pi, Docker is enabled at boot and Compose services restart automatically; run `scripts/pi-up.sh` after code or Compose configuration changes.
 
 ## Measurements
 
