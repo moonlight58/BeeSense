@@ -37,6 +37,12 @@ services:
       - "1880:1880"
     environment:
       TZ: Europe/Paris
+      TELEGRAM_TOKEN: ${TELEGRAM_TOKEN:-}
+      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
+      WEATHER_LAT: ${WEATHER_LAT:-48.85}
+      WEATHER_LON: ${WEATHER_LON:-2.35}
+      SWARM_SEASON_MONTHS: ${SWARM_SEASON_MONTHS:-} # rule 1: UTC months, e.g. 4,5,6,7. Empty = all year
+      RULE_TIME_SCALE: ${RULE_TIME_SCALE:-1} # test / demo mode: 60 = rule durations 60x shorter (see scripts/scenario_test.py)
     volumes:
       - nodered-data:/data
     depends_on: [mosquitto, influxdb]
@@ -74,6 +80,7 @@ services:
     restart: unless-stopped
 
 volumes:
+  mosquitto-data:
   influx-data:
   nodered-data:
   grafana-data:
