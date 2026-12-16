@@ -51,7 +51,7 @@ if dfs:
     merged_df = merged_df.sort_values('time')
     
     # 4. Export au format CSV en remplaçant les valeurs manquantes par 'null'
-    output_filename = 'hive_export.csv'
+    output_filename = 'hive_export_in_row.csv'
     merged_df.to_csv(output_filename, index=False, sep=',', na_rep='null')
     
     print(f"Export terminé avec succès ! Fichier généré : {output_filename}")
