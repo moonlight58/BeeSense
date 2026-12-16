@@ -3,20 +3,20 @@
   "title": "Simulated Hives",
   "tags": ["iot-data-streams", "session-1"],
   "timezone": "browser",
-  "refresh": "5s",
+  "refresh": "10s",
   "time": {
-    "from": "now-24h",
+    "from": "now-15m",
     "to": "now"
   },
   "schemaVersion": 39,
-  "version": 1,
+  "version": 2,
   "editable": true,
   "graphTooltip": 1,
   "panels": [
     {
       "id": 1,
       "type": "row",
-      "title": "Hives - Pipeline of devices",
+      "title": "Simulated Hives - Pipeline of devices",
       "collapsed": false,
       "gridPos": {
         "x": 0,
@@ -82,7 +82,7 @@
         "textMode": "value",
         "justifyMode": "center"
       },
-      "description": "Nombre de ruches vues par Node-RED au cours des 30 dernières secondes."
+      "description": "Number of hives seen by Node-RED over the last 30 seconds."
     },
     {
       "id": 3,
@@ -106,7 +106,7 @@
             "uid": "influxdb"
           },
           "rawQuery": true,
-          "query": "SELECT last(\"msgs\") FROM \"pipeline\" WHERE $timeFilter",
+          "query": "SELECT last(\"msgs_per_s\") FROM \"pipeline\" WHERE $timeFilter",
           "resultFormat": "time_series"
         }
       ],
@@ -140,7 +140,7 @@
         "textMode": "value",
         "justifyMode": "center"
       },
-      "description": "Nombre de messages reçus pendant la dernière fenêtre de mesure."
+      "description": "Number of messages received during the last measurement window."
     },
     {
       "id": 4,
@@ -206,7 +206,7 @@
         "textMode": "value",
         "justifyMode": "center"
       },
-      "description": "Délai maximal entre l'horodatage de la ruche et le traitement Node-RED."
+      "description": "Maximum delay between the hive timestamp and Node-RED processing."
     },
     {
       "id": 5,
@@ -268,7 +268,7 @@
         "textMode": "value",
         "justifyMode": "center"
       },
-      "description": "Écarts de séquence cumulés dans la période sélectionnée."
+      "description": "Cumulative sequence gaps over the selected time range."
     },
     {
       "id": 6,
@@ -334,12 +334,12 @@
         "textMode": "value",
         "justifyMode": "center"
       },
-      "description": "Mémoire heap du processus Node-RED, en Mo."
+      "description": "Heap memory of the Node-RED process, in MB."
     },
     {
       "id": 7,
       "type": "timeseries",
-      "title": "The data from the simulated hives",
+      "title": "All simulated hive parameters",
       "datasource": {
         "type": "influxdb",
         "uid": "influxdb"
@@ -348,7 +348,7 @@
         "x": 0,
         "y": 5,
         "w": 24,
-        "h": 7
+        "h": 8
       },
       "targets": [
         {
@@ -358,9 +358,9 @@
             "uid": "influxdb"
           },
           "rawQuery": true,
-          "query": "SELECT count(\"seq\") FROM \"virtual_hive\" WHERE $timeFilter AND (\"deviceId\" =~ /^$deviceId$/) AND (\"zone\" =~ /^$zone$/) GROUP BY time($__interval) fill(none)",
+          "query": "SELECT mean(\"value\") FROM \"brood_temp\" WHERE $timeFilter AND (\"source\" = 'sim') GROUP BY time($__interval), \"deviceId\" fill(none)",
           "resultFormat": "time_series",
-          "alias": "messages / s"
+          "alias": "brood_temp (°C) - $tag_deviceId"
         },
         {
           "refId": "B",
@@ -369,9 +369,53 @@
             "uid": "influxdb"
           },
           "rawQuery": true,
-          "query": "SELECT mean(\"weightKg\") FROM \"virtual_hive\" WHERE $timeFilter AND (\"deviceId\" =~ /^$deviceId$/) AND (\"zone\" =~ /^$zone$/) GROUP BY time($__interval), \"deviceId\" fill(none)",
+          "query": "SELECT mean(\"value\") FROM \"humidity\" WHERE $timeFilter AND (\"source\" = 'sim') GROUP BY time($__interval), \"deviceId\" fill(none)",
           "resultFormat": "time_series",
-          "alias": "max delay (ms)"
+          "alias": "humidity (%) - $tag_deviceId"
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb"
+          },
+          "rawQuery": true,
+          "query": "SELECT mean(\"value\") FROM \"weight\" WHERE $timeFilter AND (\"source\" = 'sim') GROUP BY time($__interval), \"deviceId\" fill(none)",
+          "resultFormat": "time_series",
+          "alias": "weight (kg) - $tag_deviceId"
+        },
+        {
+          "refId": "D",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb"
+          },
+          "rawQuery": true,
+          "query": "SELECT last(\"value\") FROM \"swarm\" WHERE $timeFilter AND (\"source\" = 'sim') GROUP BY time($__interval), \"deviceId\" fill(previous)",
+          "resultFormat": "time_series",
+          "alias": "swarm (0-1) - $tag_deviceId"
+        },
+        {
+          "refId": "E",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb"
+          },
+          "rawQuery": true,
+          "query": "SELECT mean(\"value\") FROM \"foraging_activity\" WHERE $timeFilter AND (\"source\" = 'sim') GROUP BY time($__interval) fill(none)",
+          "resultFormat": "time_series",
+          "alias": "foraging_activity (0-1)"
+        },
+        {
+          "refId": "F",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb"
+          },
+          "rawQuery": true,
+          "query": "SELECT mean(\"value\") FROM \"daylight_factor\" WHERE $timeFilter AND (\"source\" = 'sim') GROUP BY time($__interval) fill(none)",
+          "resultFormat": "time_series",
+          "alias": "daylight_factor (0-1)"
         }
       ],
       "fieldConfig": {
@@ -388,24 +432,57 @@
         "overrides": [
           {
             "matcher": {
-              "id": "byName",
-              "options": "max delay (ms)"
+              "id": "byRegexp",
+              "options": "/^brood_temp .*/"
             },
             "properties": [
               {
-                "id": "custom.axisPlacement",
-                "value": "right"
+                "id": "unit",
+                "value": "celsius"
               },
+              {
+                "id": "decimals",
+                "value": 1
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^humidity .*/"
+            },
+            "properties": [
               {
                 "id": "unit",
-                "value": "ms"
+                "value": "percent"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^weight .*/"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "kg"
               },
               {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "orange"
-                }
+                "id": "custom.axisPlacement",
+                "value": "right"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^swarm .*/"
+            },
+            "properties": [
+              {
+                "id": "custom.lineInterpolation",
+                "value": "stepAfter"
               }
             ]
           }
@@ -422,7 +499,7 @@
           "sort": "desc"
         }
       },
-      "description": "Activité de télémétrie des ruches et évolution du poids estimé."
+      "description": "Combined time series of all simulated hive parameters (brood temperature, humidity, estimated weight, swarm state, foraging activity, and daylight factor)."
     },
     {
       "id": 8,
@@ -431,7 +508,7 @@
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 12,
+        "y": 13,
         "w": 24,
         "h": 1
       },
@@ -440,14 +517,14 @@
     {
       "id": 9,
       "type": "timeseries",
-      "title": "Temperature by device",
+      "title": "Simulated Brooding Temperature",
       "datasource": {
         "type": "influxdb",
         "uid": "influxdb"
       },
       "gridPos": {
         "x": 0,
-        "y": 13,
+        "y": 14,
         "w": 12,
         "h": 8
       },
@@ -459,7 +536,7 @@
             "uid": "influxdb"
           },
           "rawQuery": true,
-          "query": "SELECT mean(\"temperatureC\") FROM \"virtual_hive\" WHERE $timeFilter AND (\"deviceId\" =~ /^$deviceId$/) AND (\"zone\" =~ /^$zone$/) GROUP BY time($__interval), \"deviceId\" fill(none)",
+          "query": "SELECT mean(\"value\") FROM \"brood_temp\" WHERE $timeFilter AND (\"source\" = 'sim') GROUP BY time($__interval), \"deviceId\" fill(none)",
           "resultFormat": "time_series",
           "alias": "$tag_deviceId"
         }
@@ -488,19 +565,19 @@
           "sort": "desc"
         }
       },
-      "description": "Température interne mesurée dans chaque ruche (°C)."
+      "description": "Internal temperature measured inside each hive (°C)."
     },
     {
       "id": 10,
       "type": "timeseries",
-      "title": "Humidity by device",
+      "title": "Simulated humidity (percent)",
       "datasource": {
         "type": "influxdb",
         "uid": "influxdb"
       },
       "gridPos": {
         "x": 12,
-        "y": 13,
+        "y": 14,
         "w": 12,
         "h": 8
       },
@@ -512,7 +589,7 @@
             "uid": "influxdb"
           },
           "rawQuery": true,
-          "query": "SELECT mean(\"humidityPct\") FROM \"virtual_hive\" WHERE $timeFilter AND (\"deviceId\" =~ /^$deviceId$/) AND (\"zone\" =~ /^$zone$/) GROUP BY time($__interval), \"deviceId\" fill(none)",
+          "query": "SELECT mean(\"value\") FROM \"humidity\" WHERE $timeFilter AND (\"source\" = 'sim') GROUP BY time($__interval), \"deviceId\" fill(none)",
           "resultFormat": "time_series",
           "alias": "$tag_deviceId"
         }
@@ -540,19 +617,19 @@
           "sort": "desc"
         }
       },
-      "description": "Humidité relative mesurée dans chaque ruche (%)."
+      "description": "Relative humidity measured inside each hive (%)."
     },
     {
       "id": 11,
       "type": "timeseries",
-      "title": "Power by plug",
+      "title": "Simulated estimated weight (kg)",
       "datasource": {
         "type": "influxdb",
         "uid": "influxdb"
       },
       "gridPos": {
         "x": 0,
-        "y": 21,
+        "y": 22,
         "w": 12,
         "h": 8
       },
@@ -564,7 +641,7 @@
             "uid": "influxdb"
           },
           "rawQuery": true,
-          "query": "SELECT mean(\"weightKg\") FROM \"virtual_hive\" WHERE $timeFilter AND (\"deviceId\" =~ /^$deviceId$/) AND (\"zone\" =~ /^$zone$/) GROUP BY time($__interval), \"deviceId\" fill(none)",
+          "query": "SELECT mean(\"value\") FROM \"weight\" WHERE $timeFilter AND (\"source\" = 'sim') GROUP BY time($__interval), \"deviceId\" fill(none)",
           "resultFormat": "time_series",
           "alias": "$tag_deviceId"
         }
@@ -592,19 +669,19 @@
           "sort": "desc"
         }
       },
-      "description": "Poids estimé de chaque ruche (kg)."
+      "description": "Estimated weight of each hive (kg)."
     },
     {
       "id": 12,
       "type": "timeseries",
-      "title": "Fan decisions (1 = on)",
+      "title": "Simulated swarm state (0 to 1)",
       "datasource": {
         "type": "influxdb",
         "uid": "influxdb"
       },
       "gridPos": {
         "x": 12,
-        "y": 21,
+        "y": 22,
         "w": 12,
         "h": 8
       },
@@ -616,7 +693,7 @@
             "uid": "influxdb"
           },
           "rawQuery": true,
-          "query": "SELECT last(\"swarm\") FROM \"virtual_hive\" WHERE $timeFilter AND (\"deviceId\" =~ /^$deviceId$/) AND (\"zone\" =~ /^$zone$/) GROUP BY time($__interval), \"deviceId\" fill(previous)",
+          "query": "SELECT last(\"value\") FROM \"swarm\" WHERE $timeFilter AND (\"source\" = 'sim') GROUP BY time($__interval), \"deviceId\" fill(previous)",
           "resultFormat": "time_series",
           "alias": "$tag_deviceId"
         }
@@ -647,19 +724,19 @@
           "sort": "desc"
         }
       },
-      "description": "État d'essaimage : 1 = essaimage actif, 0 = aucun essaimage."
+      "description": "Swarm state: 1 = active swarm, 0 = no swarm."
     },
     {
       "id": 13,
       "type": "timeseries",
-      "title": "Motion and doors (events / interval)",
+      "title": "Simulated foraging activity and daylight factor (0 to 1)",
       "datasource": {
         "type": "influxdb",
         "uid": "influxdb"
       },
       "gridPos": {
         "x": 0,
-        "y": 29,
+        "y": 30,
         "w": 24,
         "h": 6
       },
@@ -671,7 +748,7 @@
             "uid": "influxdb"
           },
           "rawQuery": true,
-          "query": "SELECT mean(\"foragingActivity\") FROM \"virtual_hive\" WHERE $timeFilter AND (\"deviceId\" =~ /^$deviceId$/) AND (\"zone\" =~ /^$zone$/) GROUP BY time($__interval) fill(none)",
+          "query": "SELECT mean(\"value\") FROM \"foraging_activity\" WHERE $timeFilter AND (\"source\" = 'sim') GROUP BY time($__interval) fill(none)",
           "resultFormat": "time_series",
           "alias": "motion detected"
         },
@@ -682,7 +759,7 @@
             "uid": "influxdb"
           },
           "rawQuery": true,
-          "query": "SELECT mean(\"daylightFactor\") FROM \"virtual_hive\" WHERE $timeFilter AND (\"deviceId\" =~ /^$deviceId$/) AND (\"zone\" =~ /^$zone$/) GROUP BY time($__interval) fill(none)",
+          "query": "SELECT mean(\"value\") FROM \"daylight_factor\" WHERE $timeFilter AND (\"source\" = 'sim') GROUP BY time($__interval) fill(none)",
           "resultFormat": "time_series",
           "alias": "doors open"
         }
@@ -712,56 +789,11 @@
           "sort": "desc"
         }
       },
-      "description": "Activité de butinage et facteur de luminosité simulé (échelle 0 à 1)."
+      "description": "Simulated foraging activity and daylight factor (scale from 0 to 1)."
     }
   ],
   "templating": {
-    "list": [
-      {
-        "name": "deviceId",
-        "label": "Ruche",
-        "type": "query",
-        "datasource": {
-          "type": "influxdb",
-          "uid": "influxdb"
-        },
-        "definition": "SHOW TAG VALUES FROM \"virtual_hive\" WITH KEY = \"deviceId\"",
-        "query": "SHOW TAG VALUES FROM \"virtual_hive\" WITH KEY = \"deviceId\"",
-        "refresh": 2,
-        "includeAll": true,
-        "allValue": ".*",
-        "multi": true,
-        "current": {
-          "selected": true,
-          "text": "All",
-          "value": "$__all"
-        },
-        "options": [],
-        "sort": 1
-      },
-      {
-        "name": "zone",
-        "label": "Zone",
-        "type": "query",
-        "datasource": {
-          "type": "influxdb",
-          "uid": "influxdb"
-        },
-        "definition": "SHOW TAG VALUES FROM \"virtual_hive\" WITH KEY = \"zone\"",
-        "query": "SHOW TAG VALUES FROM \"virtual_hive\" WITH KEY = \"zone\"",
-        "refresh": 2,
-        "includeAll": true,
-        "allValue": ".*",
-        "multi": true,
-        "current": {
-          "selected": true,
-          "text": "All",
-          "value": "$__all"
-        },
-        "options": [],
-        "sort": 1
-      }
-    ]
+    "list": []
   },
   "annotations": {
     "list": []

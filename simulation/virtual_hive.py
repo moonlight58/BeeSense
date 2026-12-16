@@ -32,7 +32,7 @@ SWARM_CHANCE = max(0.0, float(os.getenv("SWARM_CHANCE", "0.015")))
 
 TOPICS = {
     "root": f"hive/{HIVE_ID}",
-    "status": f"hive/{HIVE_ID}/status",
+    "status": f"hive/{HIVE_ID}/sim/status",
     "cmd": f"hive/{HIVE_ID}/cmd/#",
 }
 

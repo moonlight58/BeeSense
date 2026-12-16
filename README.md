@@ -16,13 +16,13 @@ A beekeeper with several hives has to open them to know what is happening, which
 |---|---|
 | Mosquitto broker | running (Docker) |
 | ESP32 brood node (DHT11 stand-in): Wi-Fi, NTP, MQTT QoS 1, retained status, Last Will, command subscription | working |
-| Nano 33 IoT body node: IMU tilt and vibration over Wi-Fi MQTT, own presence topic and Last Will | working |
+| Nano 33 IoT body node: IMU tilt and vibration over BLE to ESP32 gateway | implemented; needs hardware validation |
 | Microphone: KY-037 analog stand-in for the INMP441, FFT bench-tested (440 Hz tone locks at 442 Hz at 1-2 cm), not yet integrated in the node firmware | partly working |
 | Scale: HX711 and load cells in hand, not wired yet | not started |
-| BLE link Nano to ESP32 | not started (Wi-Fi version is the fallback) |
-| Node-RED rules, InfluxDB, Grafana | TODO |
+| BLE link Nano to ESP32 | implemented in firmware; needs hardware validation (Wi-Fi fallback retained) |
+| Node-RED, InfluxDB, Grafana | provisioned by Docker Compose |
 | Python simulator | publishes contract-shaped sensor readings under unique simulated hive IDs |
-| One-command `docker compose up` | TODO |
+| One-command development startup | `scripts/dev-up.sh` starts the Wi-Fi AP and full Docker Compose stack |
 | Dataset and data dictionary | TODO |
 
 ## Hardware deviations from the proposal
@@ -63,7 +63,7 @@ Protocols: MQTT (telemetry, commands, presence), BLE (Nano 33 IoT to ESP32 gatew
 
 ## Data flow
 
-1. Hardware and simulators publish one reading per topic to `hive/<hive_id>/<sensor>/state` using the same JSON shape. `hive01` is bench hardware; simulators use unique `hive-sim-<suffix>` IDs. Every reading carries `source` (`real_bench` or `sim`).
+1. Hardware and simulators publish one reading per topic to `hive/<hive_id>/<sensor>/state` using the same JSON shape. `hive01` is bench hardware; simulators use unique `hive-<suffix>-sim` IDs. Every reading carries `source` (`real_bench` or `sim`).
 2. Node-RED subscribes, writes every reading to InfluxDB and evaluates the six rules.
 3. Rules can send a Telegram notification and publish a command back to `hive/<hive_id>/cmd/<action>`.
 4. Grafana reads InfluxDB for the operations and business dashboards.
@@ -76,7 +76,7 @@ The full specification is in [docs/contract.md](docs/contract.md). Summary:
 | Topic | Payload | QoS | Retained |
 |---|---|---|---|
 | `hive/<hive_id>/<sensor>/state` | `{"ts":"2026-12-06T13:23:24Z","value":21.4,"unit":"C","source":"sim"}` (hardware uses `real_bench`) | 1 | no |
-| `hive/<hive_id>/<device>/status` | `online` / `offline` (Last Will), device is `node`, `body` or `sim` | 1 | yes |
+| `hive/<hive_id>/<device>/status` | `online` / `offline` (Last Will or gateway connection state), device is `node`, `body` or `sim` | 1 | yes |
 | `hive/<hive_id>/cmd/<action>` | JSON object | 1 | no |
 
 `node`, `body`, and `sim` are device names in the retained presence topic. They describe the ESP32, Nano body sensor, or simulator process. They are not telemetry namespaces: both hardware and simulated readings use the sensor topic shape above; `hive_id` and the payload's `source` distinguish their origin.
@@ -104,31 +104,25 @@ The simulator publishes the shared per-sensor `/state` format; see [docs/contrac
 
 ## How to run
 
-### Broker (current state)
+### Start everything
+
+Start the full local stack and the development Wi-Fi access point from the repository root with:
 
 ```bash
-docker run -d --name mosquitto -p 1883:1883 \
-  -v $PWD/mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf \
-  eclipse-mosquitto
+./scripts/dev-up.sh
 ```
 
-Watch everything a hive publishes:
+This starts Mosquitto, InfluxDB, Node-RED, Grafana, and one simulated hive. It also brings up the `IoTLab` access point and forwarding rules used by the hardware. If you have the old standalone Docker container named `mosquitto`, the script stops it so the Compose broker can use port 1883; it leaves that container intact. Flash both boards once; they can be powered before or after this command and connect automatically. The script cannot flash or power the boards.
 
-```bash
-mosquitto_sub -h 127.0.0.1 -t 'hive/#' -v
-```
+Open Node-RED at <http://localhost:1880> and Grafana at <http://localhost:3000> (login `admin` / `admin`). To inspect MQTT, run `docker compose exec mosquitto mosquitto_sub -t 'hive/#' -v` from the repository root. Stop the software stack with `docker compose down`; named data volumes are preserved.
 
-Send a command to a device:
-
-```bash
-mosquitto_pub -h 127.0.0.1 -t 'hive/hive01/cmd/test' -m 'hi' -q 1
-```
-
-> The full stack will start with `docker compose up -d --build` from a fresh clone, using `.env.example`. TODO once the compose file exists.
+Send a test command to the hardware with `docker compose exec mosquitto mosquitto_pub -t 'hive/hive01/cmd/test' -m 'hi' -q 1`.
 
 ### ESP32 firmware
 
 Board: `ESP32 Dev Module`, Arduino framework.
+
+The gateway BLE code uses the ESP32 Arduino core 2.x `BLEDevice` API, bundled with the board package.
 
 Libraries (Library Manager): `MQTT` by Joel Gaehwiler, `DHT sensor library` by Adafruit, `Adafruit Unified Sensor`.
 
@@ -142,14 +136,15 @@ Expected output: `Got IP`, `NTP ok`, `MQTT connected`, then two messages every 3
 
 Board: `Arduino NANO 33 IoT` (core `Arduino SAMD Boards`, fqbn `arduino:samd:nano_33_iot`). The IMU is built in, so there is no wiring.
 
-Libraries: `WiFiNINA`, `Arduino_LSM6DS3`, `MQTT` by Joel Gaehwiler.
+Libraries: `ArduinoBLE`, `Arduino_LSM6DS3`. The BLE-primary sketch does not connect to Wi-Fi or MQTT; the ESP32 gateway handles both.
 
-1. Copy `secrets.h` from `firmware/brood_node/` into `firmware/body_node/` (each sketch folder needs its own copy, and it stays git-ignored).
-2. Mount the board flat, face up. Flash `firmware/body_node/body_node.ino` and open the Serial Monitor at 115200 baud.
+1. Mount the board flat, face up. Flash `firmware/body_node/body_node.ino` and open the Serial Monitor at 115200 baud.
 
-Expected output: `Got IP`, `MQTT connected`, then a `tilt` message every 10 s and a `vibration` message every 30 s. Flat on a table, tilt reads about 0° and vibration about 0.001 g.
+The Nano advertises the `BeeSense-body` BLE service. The ESP32 scans for it, synchronizes its clock, and forwards tilt every 10 s and vibration every 30 s to the existing MQTT topics. The ESP32 publishes `hive/hive01/body/status` from the BLE connection state. Keep the two boards near each other during testing.
 
-If the Wi-Fi module will not connect, its NINA firmware may need updating (the sketch prints its version at boot).
+The BLE service UUID is `8f6c1000-7e57-4f4a-9c52-6b0d7b4e0001`; its notify characteristic is `8f6c1001-7e57-4f4a-9c52-6b0d7b4e0001` and its write characteristic is `8f6c1002-7e57-4f4a-9c52-6b0d7b4e0001`. Telemetry frames are `T,<unix-seconds>,<degrees>` or `V,<unix-seconds>,<g>`. The gateway writes `E:<unix-seconds>` for clock sync and `C:<text>` for the supported `test` command.
+
+The previous direct Wi-Fi/MQTT Nano sketch is retained in `firmware/body_node_wifi_fallback/` for fallback use. It requires its own `secrets.h` copy as before. If that Wi-Fi sketch cannot connect, its NINA firmware may need updating.
 
 ## Development network notes
 

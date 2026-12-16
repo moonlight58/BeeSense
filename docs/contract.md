@@ -1,6 +1,6 @@
 # BeeSense interface contract
 
-Version 0.5. This file is the single source of truth for what flows over MQTT. Hardware and simulator telemetry use the same per-sensor topics and payload shape.
+Version 0.6. This file is the single source of truth for what flows over MQTT. Hardware and simulator telemetry use the same per-sensor topics and payload shape.
 
 Legend: ✅ implemented and tested on the real board, 🟡 proposed, to be agreed by the whole group.
 
@@ -11,7 +11,7 @@ Legend: ✅ implemented and tested on the real board, 🟡 proposed, to be agree
 | Topic root | `hive/<hive_id>/...` |
 | `hive_id` | lowercase unique identifier. `hive01` is reserved for real bench hardware; simulated hives use `hive-<suffix>-sim` (for example `hive-a1b2c3d4-sim`). Never run hardware and a simulator with the same ID. |
 | Sensor names | lowercase `snake_case` |
-| Time | UTC, ISO 8601 with `Z`, e.g. `2026-12-06T13:23:24Z`, taken from NTP on the device |
+| Time | UTC, ISO 8601 with `Z`, e.g. `2026-12-06T13:23:24Z`, synchronized from NTP on the device or its BLE gateway |
 | Numbers | JSON numbers, dot as decimal separator, 1 decimal for most values |
 | Units | fixed per sensor (section 2). A unit never changes without a version bump of this file |
 | Encoding | UTF-8 JSON for telemetry and commands, plain text (`online`/`offline`) for `status` |
@@ -89,6 +89,8 @@ Client ids must be unique on the broker. Two clients with the same id kick each 
 
 If the Nano reaches the broker over BLE through the ESP32 gateway, it has no MQTT session and therefore no Last Will of its own. In that mode the ESP32 publishes `body/status` from the BLE connection state (`online` on connect, `offline` on disconnect). In the Wi-Fi fallback mode the Nano uses its own Last Will.
 
+In BLE gateway mode the ESP32 synchronizes the Nano's UTC clock over the BLE control characteristic. The Nano sends timestamped tilt and vibration frames to the ESP32, which publishes them using the standard telemetry topics and payload shape.
+
 Node-RED tracks each device separately. A hive counts as offline when its `node` is offline.
 
 ## 4. Commands
@@ -131,3 +133,4 @@ Every telemetry message carries `source`: simulator messages use `sim`; current 
 | 0.3 | `tilt` published every 10 s (was 30 s) so rule 5 can check a 30 s duration. Definitions of `tilt` and `vibration` added. Both sensors tested on the real Nano 33 IoT (✅) |
 | 0.4 | Audio sensors documented as coming from a KY-037 analog microphone instead of the INMP441. `sound_level` unit changed from `dB` to `dBFS` (uncalibrated, relative). Definitions of `sound_level`, `dominant_hz` and `band_400_500` added |
 | 0.5 | Standardized hardware and simulator telemetry on per-sensor `/state` topics and a common payload with explicit source; reserved distinct hive ID schemes; made simulator presence plain-text and commands use the shared command root |
+| 0.6 | Documented the Nano-to-ESP32 BLE gateway as a supported transport, including gateway-synchronized UTC time |
